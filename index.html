@@ -133,16 +133,19 @@
         <section class="wellbeing-section" aria-label="الصلاة والأذكار">
             <section id="prayer-card" class="prayer-card" aria-labelledby="prayer-card-title" aria-busy="true">
                 <div class="wellbeing-heading">
-                    <h2 id="prayer-card-title"><i data-lucide="moon-star"></i><span id="prayer-phase-label">أقرب صلاة</span></h2>
+                    <h2 id="prayer-card-title"><i data-lucide="moon-star"></i>مواقيت الصلاة</h2>
                     <button id="prayer-city-button" class="city-chip" type="button" aria-label="تغيير مدينة مواقيت الصلاة"><i data-lucide="map-pin"></i><span id="prayer-city-label">الرياض</span></button>
                 </div>
-                <div class="prayer-main">
+                <div class="prayer-main" data-state="loading">
                     <h3 id="prayer-name">جاري تحميل المواقيت</h3>
-                    <div class="prayer-appointment"><time id="prayer-time" class="en-nums">--:--</time><span id="prayer-day-label"></span></div>
-                    <div id="prayer-countdown" class="prayer-countdown en-nums" role="timer" aria-label="المتبقي للصلاة القادمة">--:--:--</div>
-                    <span id="prayer-countdown-caption" class="prayer-countdown-caption">ساعة · دقيقة · ثانية</span>
-                    <p id="prayer-next-detail" class="prayer-next-detail" hidden></p>
+                    <div class="prayer-timer-group">
+                        <p id="prayer-phase-label" class="prayer-phase-label" hidden></p>
+                        <div id="prayer-countdown" class="prayer-countdown en-nums" role="timer" aria-label="المتبقي للصلاة القادمة" hidden>--:--:--</div>
+                        <p id="prayer-countdown-caption" class="prayer-countdown-caption" hidden></p>
+                    </div>
+                    <div id="prayer-appointment" class="prayer-appointment" hidden><span id="prayer-appointment-label"></span><time id="prayer-time" class="en-nums"></time><span id="prayer-day-label" class="prayer-day-label"></span></div>
                 </div>
+                <p id="prayer-next-detail" class="prayer-next-detail" hidden></p>
                 <ol id="prayer-timeline" class="prayer-timeline" aria-label="مواقيت الصلوات الخمس"></ol>
                 <div class="prayer-status-row"><p id="prayer-status" class="prayer-status" role="status">وفق طريقة أم القرى · بتوقيت السعودية</p><button id="prayer-retry" type="button" hidden>إعادة المحاولة</button></div>
                 <p id="prayer-alert-status" class="prayer-alert-status" role="status" aria-live="assertive" hidden></p>

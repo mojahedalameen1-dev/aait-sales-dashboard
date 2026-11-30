@@ -229,3 +229,12 @@ test('the board wires notifications to the card snapshot and the existing secure
     assert.match(html, /id="prayer-phase-label"/); assert.match(html, /id="prayer-next-detail"/);
     assert.match(route, /\['prayer-audio', prayerAudioHandler\]/);
 });
+
+test('the prayer countdown label sits directly above its timer and the appointment follows it', async () => {
+    const html = await readFile(new URL('../index.html', import.meta.url), 'utf8');
+    const labelStart = html.indexOf('id="prayer-phase-label"');
+    const timerStart = html.indexOf('id="prayer-countdown"');
+    const appointmentStart = html.indexOf('id="prayer-appointment"');
+    assert.ok(labelStart > html.indexOf('class="prayer-timer-group"') && timerStart > labelStart && appointmentStart > timerStart);
+    assert.match(html, /id="prayer-phase-label"[^>]*hidden><\/p>\s*<div id="prayer-countdown"/);
+});
