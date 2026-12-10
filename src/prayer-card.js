@@ -16,25 +16,37 @@ export function createPrayerCard(container, { city = 'riyadh', now = () => new D
     let signature = '';
     let retryAt = 0;
     let readyAt = Infinity;
+    const main = container.querySelector('.prayer-main');
     const slots = Object.fromEntries([
         'prayer-name', 'prayer-time', 'prayer-countdown', 'prayer-city-label',
         'prayer-day-label', 'prayer-timeline', 'prayer-status', 'prayer-retry',
-        'prayer-phase-label', 'prayer-countdown-caption', 'prayer-next-detail'
+        'prayer-phase-label', 'prayer-countdown-caption', 'prayer-next-detail',
+        'prayer-appointment', 'prayer-appointment-label'
     ].map(id => [id, container.querySelector(`#${id}`)]));
     const set = (id, value) => { if (slots[id] && slots[id].textContent !== value) slots[id].textContent = value; };
+    const show = (id, visible) => { if (slots[id]) slots[id].hidden = !visible; };
 
     function render(time) {
         const view = getPrayerPresentation(payload, time, getIqamaSettings());
         if (payload && !payload.stale) set('prayer-status', view.iqama ? 'الإقامة حسب الجدول اليدوي المعتمد في إعدادات اللوحة' : 'وفق طريقة أم القرى · بتوقيت السعودية');
         const next = view.prayer;
+        const isIqama = view.phase === 'waiting-iqama' || view.phase === 'iqama';
+        const isCounting = next && Number.isFinite(view.countdownMs);
+        const appointment = isIqama ? view.iqama : next;
         container.dataset.phase = view.phase;
-        set('prayer-phase-label', view.heading);
-        set('prayer-countdown-caption', view.caption);
+        if (main) main.dataset.state = next ? 'ready' : loading ? 'loading' : 'unavailable';
+        set('prayer-phase-label', isCounting ? (isIqama ? 'المتبقي على الإقامة' : 'المتبقي على الأذان') : '');
+        show('prayer-phase-label', isCounting);
+        show('prayer-countdown', next);
+        show('prayer-countdown-caption', next);
+        show('prayer-appointment', appointment);
+        set('prayer-countdown-caption', next ? view.caption : '');
         const countdown = slots['prayer-countdown'];
         countdown?.classList.toggle('is-message', Boolean(view.message));
         countdown?.classList.toggle('en-nums', !view.message);
         countdown?.setAttribute('role', view.message ? 'status' : 'timer');
-        countdown?.setAttribute('aria-label', view.message || (view.phase === 'waiting-iqama' ? `المتبقي على إقامة صلاة ${next?.label}` : 'المتبقي للصلاة القادمة'));
+        if (view.message) countdown?.removeAttribute('aria-label');
+        else countdown?.setAttribute('aria-label', next ? `المتبقي على ${isIqama ? 'إقامة' : 'أذان'} صلاة ${next.label}` : 'المتبقي للصلاة القادمة');
         const following = slots['prayer-next-detail'];
         if (following) {
             following.hidden = !view.next;
@@ -43,8 +55,6 @@ export function createPrayerCard(container, { city = 'riyadh', now = () => new D
         set('prayer-city-label', getPrayerCity(selectedCity).label);
         if (!next) {
             set('prayer-countdown', '--:--:--');
-            set('prayer-time', '--:--');
-            set('prayer-day-label', '');
             if (payload) {
                 set('prayer-name', 'بانتظار مواقيت الصلاة القادمة');
                 set('prayer-status', 'نعيد المحاولة لتحميل المواقيت الصحيحة');
@@ -52,9 +62,13 @@ export function createPrayerCard(container, { city = 'riyadh', now = () => new D
             }
         } else {
             set('prayer-name', next.label);
-            set('prayer-time', formatPrayerTime(next.time));
-            set('prayer-day-label', view.phase === 'waiting-iqama' ? 'موعد الأذان اليوم' : next.isTomorrow ? 'غدًا' : 'اليوم');
             set('prayer-countdown', view.message || formatPrayerCountdown(view.countdownMs));
+        }
+        if (appointment) {
+            set('prayer-appointment-label', isIqama ? 'موعد الإقامة' : 'موعد الأذان');
+            set('prayer-time', formatPrayerTime(appointment.time));
+            set('prayer-day-label', appointment.isTomorrow ? 'غدًا' : 'اليوم');
+            slots['prayer-time']?.setAttribute('datetime', `${appointment.date}T${appointment.time}:00+03:00`);
         }
         const displayDate = next?.date || getRiyadhDate(time);
         const schedule = payload?.days.find(item => item.date === displayDate);
