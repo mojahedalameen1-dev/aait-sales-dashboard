@@ -19,7 +19,8 @@ export function createAudioOutput({ createPlayer = () => new Audio(), report = (
                 player?.removeEventListener('error', error);
                 active = null;
                 if (probe || reason) player?.pause();
-                if (reason) report('attempt_failed', { kind, reason, started, ...details });
+                if (reason && !['suspended', 'interrupted', 'superseded'].includes(reason)
+                    && !(probe && reason === 'autoplay_blocked')) report('attempt_failed', { kind, reason, started, ...details });
                 resolve({ started, completed: !reason && !probe, ...(reason ? { reason } : {}), ...details });
             };
             const playing = () => {
@@ -38,8 +39,9 @@ export function createAudioOutput({ createPlayer = () => new Audio(), report = (
                 finish(mediaCode === 3 || mediaCode === 4 ? 'invalid_media' : 'media_error', { mediaCode });
             };
             const rejected = exception => {
+                if (settled) return;
                 const errorName = exception?.name || 'Error';
-                report('play_rejected', { kind, errorName });
+                report(probe && errorName === 'NotAllowedError' ? 'activation_waiting_for_gesture' : 'play_rejected', { kind, errorName });
                 finish(errorName === 'NotAllowedError' ? 'autoplay_blocked'
                     : errorName === 'NotSupportedError' ? 'invalid_media' : 'play_rejected', { errorName });
             };

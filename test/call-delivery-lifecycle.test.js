@@ -44,8 +44,10 @@ test('isolated Firebase stream retains a locked call, starts it once, and reconn
     const config = { firebaseConfigured: true, firebase: { databaseUrl: 'https://db.example.invalid', apiKey: 'local-fixture' } };
     const event = { id, createdAt: Date.now(), expiresAt: Date.now() + 240000, audioStatus: 'pending',
         callType: 'office', employeeName: 'Fixture', audioCacheKey: 'a'.repeat(64) };
-    const streams = [], acks = [];
+    const streams = [], acks = [], feedModes = [];
     const mediaLog = [];
+    const missed = { ...event, id: 'fixture-during-outage', audioStatus: 'not_configured' };
+    let snapshots = 0;
     let player;
     class AudioFixture extends EventTarget {
         constructor() { super(); player = this; }
@@ -82,6 +84,10 @@ test('isolated Firebase stream retains a locked call, starts it once, and reconn
             return Response.json({ ok: true });
         }
         assert.match(String(url), /^https:\/\/db\.example\.invalid\//);
+        if (options.headers.Accept === 'application/json') {
+            snapshots++;
+            return Response.json({ [id]: event, [missed.id]: missed });
+        }
         return new Response(new ReadableStream({ start: controller => streams.push(controller) }), {
             headers: { 'Content-Type': 'text/event-stream' }
         });
@@ -91,7 +97,7 @@ test('isolated Firebase stream retains a locked call, starts it once, and reconn
     ]);
     let reads = 0;
     const receiver = receiverModule.createCallReceiver({
-        storage,
+        storage, onConnectionChange: (_, mode) => feedModes.push(mode),
         audioCache: { getOrCreate: async () => { reads++; return { blob: new Blob(['cached fake recording']) }; } }
     });
     try {
@@ -124,11 +130,52 @@ test('isolated Firebase stream retains a locked call, starts it once, and reconn
         await settle();
         assert.equal(reads, 1);
         assert.equal(mediaLog.filter(src => src.startsWith('blob:')).length, 2);
+        streams.at(-1).close();
+        await settle();
+        assert.equal(snapshots, 1);
+        assert.equal(feedModes.at(-1), 'fallback');
+        assert.deepEqual(acks.slice(-2), ['displayed', 'audio_failed'], 'the missed call is still displayed using the backup read');
+        t.mock.timers.tick(1800);
+        await settle();
+        assert.equal(streams.length, 3);
+        broadcast();
+        await settle();
+        assert.equal(feedModes.at(-1), 'stream');
+        assert.equal(reads, 1, 'a fallback snapshot and stream recovery must not replay completed audio');
     } finally {
         receiver.destroy();
         notifications.stopAudioPlayback();
         await settle();
     }
+});
+
+test('a temporary Firebase refresh failure keeps the approved screen identity and respects the retry interval', async t => {
+    const { getScreenToken } = await import('../src/call-receiver.js');
+    const original = { idToken: 'old-id', refreshToken: 'approved-refresh', uid: 'approved-screen', expiresAt: Date.now() - 1 };
+    let value = JSON.stringify(original);
+    const storage = { getItem: () => value, setItem: (_, replacement) => { value = replacement; } };
+    let refresh = 0, signups = 0;
+    const config = { apiKey: 'test-fixture' };
+    const responses = [
+        Response.json({ error: { message: 'TOO_MANY_REQUESTS' } }, { status: 429, headers: { 'Retry-After': '20' } }),
+        Response.json({ error: { message: 'USER_DISABLED' } }, { status: 400 }),
+        Response.json({ id_token: 'new-id', refresh_token: 'new-refresh', user_id: original.uid, expires_in: '3600' }),
+        Response.json({ error: { message: 'USER_NOT_FOUND' } }, { status: 400 })
+    ];
+    t.mock.method(globalThis, 'fetch', async url => {
+        if (url.startsWith('https://securetoken.googleapis.com/')) return responses[refresh++];
+        assert.match(url, /accounts:signUp/);
+        signups++;
+        return Response.json({ idToken: 'guest', refreshToken: 'guest-token', localId: 'replacement', expiresIn: '3600' });
+    });
+    await assert.rejects(getScreenToken(config, storage), err => err.status === 429 && err.retryAt > Date.now() + 19000);
+    await assert.rejects(getScreenToken(config, storage), { code: 'USER_DISABLED' });
+    assert.deepEqual(JSON.parse(value), original);
+    assert.equal(signups, 0);
+    assert.equal(await getScreenToken(config, storage), 'new-id');
+    assert.equal(JSON.parse(value).uid, original.uid);
+    assert.equal(await getScreenToken(config, storage, true), 'guest');
+    assert.equal(signups, 1, 'only a permanently missing anonymous user can be replaced');
 });
 
 test('meeting catch-up stays silent at 30 minutes and plays only the five-minute asset once for simultaneous calls', async t => {

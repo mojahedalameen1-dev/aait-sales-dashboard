@@ -67,6 +67,7 @@
 .sidebar .voice-reminder-status { margin: 0; width: 100%; min-height: 0; justify-content: center; padding: 0 5px; background: transparent; border: 0; border-radius: 0; font-size: .65rem; line-height: 1.5; color: #91a7b7; }
 .sidebar .voice-reminder-status svg { width: 12px; height: 12px; }
 .sidebar .voice-reminder-status.is-due { color: #f8d477; }
+.sidebar .voice-reminder-status.needs-attention { color: #f8d477; font-weight: 700; }
 .sidebar .pressure-summary { margin: 0; padding: 5px 8px; min-height: 0; font-size: .67rem; line-height: 1.5; border-radius: 9px; }
 .sidebar .pressure-summary:not(.has-pressure) { display: none; }
 .sidebar .stats-section { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 7px; margin: 0; }
@@ -198,6 +199,7 @@
 .light-mode .sidebar .clock-section, .light-mode .sidebar .next-meeting-countdown, .light-mode .sidebar .stat-card { background: #fff; border-color: #d9e4e8; }
 .light-mode .view-meeting-btn { background: #edf4f4; color: #18353f; border-color: #d2e2e6; }
 .light-mode .sidebar .day-summary, .light-mode .sidebar .voice-reminder-status { color: #526e7d; }
+.light-mode .sidebar .voice-reminder-status.needs-attention { color: #895b08; }
 .light-mode .sync-warning { color: #895b08; background: #fff5d9; }
 @media (max-height: 920px) and (min-width: 761px) {
     .sidebar { padding-top: 11px; }

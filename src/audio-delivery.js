@@ -16,7 +16,9 @@ export function createAudioDelivery({
     onState = () => {},
     onDiagnostic = (event, details) => {
         const log = event === 'attempt_failed' || event === 'delivery_failed' ? console.warn : console.info;
-        log(`[Audio] ${event}`, details);
+        const context = [details.kind || details.level, details.reason, details.cause, details.errorName,
+            details.httpStatus ? `HTTP ${details.httpStatus}` : null].filter(Boolean).join(' · ');
+        log(`[Audio] ${event}${context ? ` — ${context}` : ''}`, details);
     }
 } = {}) {
     let state = AUDIO_STATE.LOCKED;
@@ -183,6 +185,7 @@ export function createAudioDelivery({
         async function run() {
             let readyAt = 0;
             let outcome;
+            let lastFailure;
             while (epoch === generation && relevant()) {
                 outcome = await queue.enqueue(level, attempt, { readyAt, expiresAt, onDeferred: readyAt === 0 ? onDeferred : undefined });
                 if (outcome.completedRepetitions === repetitions) {
@@ -191,6 +194,7 @@ export function createAudioDelivery({
                     }
                     return outcome;
                 }
+                if (outcome.reason && !['expired', 'interrupted', 'suspended'].includes(outcome.reason)) lastFailure = outcome.reason;
                 if (epoch !== generation || !relevant()) break;
                 if (outcome.reason === 'autoplay_blocked' || outcome.reason === 'suspended'
                     || state === AUDIO_STATE.LOCKED || (!transferable() && outcome.reason === 'expired')) {
@@ -208,8 +212,13 @@ export function createAudioDelivery({
                 } else readyAt = Math.max(now() + RETRY_DELAYS[attempts++], Number(outcome.retryAt) || 0);
                 report('retry_scheduled', { level, reason: outcome.reason, attempt: attempts + 1 });
             }
-            outcome = resultFor(epoch !== generation ? 'interrupted' : !relevant() ? 'expired' : outcome?.reason || 'expired');
-            report('delivery_failed', { level, reason: outcome.reason, completedRepetitions: progress.completed });
+            const reason = epoch !== generation ? 'interrupted' : now() >= expiresAt ? 'expired'
+                : !isRelevant() ? 'irrelevant' : outcome?.reason || 'expired';
+            const cause = reason === 'expired' ? lastFailure || (state === AUDIO_STATE.LOCKED ? 'autoplay_blocked'
+                : !canOwnAudio() ? 'another_tab_owns_audio' : undefined) : undefined;
+            outcome = resultFor(reason, { cause });
+            report(['interrupted', 'irrelevant'].includes(reason) ? 'delivery_cancelled' : 'delivery_failed',
+                { level, reason, cause, completedRepetitions: progress.completed });
             return outcome;
         }
 

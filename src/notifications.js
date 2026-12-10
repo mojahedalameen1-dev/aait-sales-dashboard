@@ -31,6 +31,7 @@ const delivery = createAudioDelivery({
     onState(state) {
         onStateChange(state);
         if (state === AUDIO_STATE.ENABLED) tryAcquireAudioLeadership();
+        if (state === AUDIO_STATE.LOCKED) releaseAudioLeadership();
     }
 });
 

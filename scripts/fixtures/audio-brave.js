@@ -27,7 +27,7 @@ function record(type, detail = {}) {
 for (const [name, original] of [['info', realInfo], ['warn', realWarn]]) {
     console[name] = (message, detail, ...rest) => {
         original(message, detail, ...rest);
-        if (typeof message === 'string' && message.startsWith('[Audio]')) record(message.slice(8), detail);
+        if (typeof message === 'string' && message.startsWith('[Audio]')) record(message.slice(8).split(' — ', 1)[0], detail);
     };
 }
 

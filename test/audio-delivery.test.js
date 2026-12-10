@@ -38,6 +38,8 @@ test('a later NotAllowedError holds the unplayed job until a gesture; accepted p
     try {
         m.block(true);
         assert.equal(await engine.unlock(), false);
+        assert.ok(trace.some(([kind]) => kind === 'activation_waiting_for_gesture'));
+        assert.ok(!trace.some(([kind]) => kind === 'attempt_failed'));
         m.block(false);
         assert.equal(await engine.unlock({ userGesture: true }), true);
         m.block(true);
@@ -111,7 +113,9 @@ test('an expired autoplay wait is dropped, and quota Retry-After prevents early 
     t.after(() => engine.stop());
     const expired = engine.enqueue('routine', { clipUrl: '/sounds/m5.mp3', expiresAt: Date.now() + 2000, repetitions: 1 });
     t.mock.timers.tick(2001);
-    assert.equal((await expired).reason, 'expired');
+    const expiredResult = await expired;
+    assert.equal(expiredResult.reason, 'expired');
+    assert.equal(expiredResult.cause, 'autoplay_blocked');
     assert.deepEqual(m.calls, []);
     await engine.unlock();
     let requests = 0;
@@ -121,7 +125,9 @@ test('an expired autoplay wait is dropped, and quota Retry-After prevents early 
     });
     await settle();
     t.mock.timers.tick(5001);
-    assert.equal((await quota).reason, 'expired');
+    const quotaResult = await quota;
+    assert.equal(quotaResult.reason, 'expired');
+    assert.equal(quotaResult.cause, 'speech_load_failed');
     assert.equal(requests, 1);
 });
 

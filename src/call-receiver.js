@@ -6,11 +6,26 @@ import { createPrayerAudioResolver } from './prayer-audio-resolver.js';
 const BOARD_AUTH_KEY = 'aait_board_anonymous_auth_v1';
 const PROCESSED_KEY = 'aait_board_processed_calls_v1';
 const RECEIVE_WINDOW_MS = 120000;
+const FEED_FALLBACK_INTERVAL_MS = 15000;
+const FEED_CONNECT_TIMEOUT_MS = 12000;
+const INVALID_REFRESH_CODES = new Set(['TOKEN_EXPIRED', 'USER_NOT_FOUND', 'INVALID_REFRESH_TOKEN']);
+
+function localStorageOrNull() {
+    try { return globalThis.localStorage; } catch { return null; }
+}
+
+function responseRetryAt(response) {
+    const header = response.headers.get('Retry-After');
+    return (header && (Number.isFinite(Number(header)) ? Date.now() + Number(header) * 1000 : Date.parse(header))) || 0;
+}
+
+function identityError(response, payload, fallbackCode) {
+    const code = String(payload?.error?.message || '').match(/^[A-Z][A-Z0-9_]{2,63}(?=\s|$)/)?.[0] || fallbackCode;
+    return Object.assign(new Error('تعذر تهيئة اتصال شاشة العرض'), { code, status: response.status, retryAt: responseRetryAt(response) });
+}
 
 function audioResponseError(response) {
-    const header = response.headers.get('Retry-After');
-    const retryAfter = header && (Number.isFinite(Number(header)) ? Date.now() + Number(header) * 1000 : Date.parse(header));
-    return Object.assign(new Error('تعذر تحميل ملف الصوت'), { status: response.status, retryAt: retryAfter || 0 });
+    return Object.assign(new Error('تعذر تحميل ملف الصوت'), { status: response.status, retryAt: responseRetryAt(response) });
 }
 
 function readStoredJson(storage, key, fallback) {
@@ -73,11 +88,11 @@ async function firebaseIdentityRequest(config, resource, values) {
         cache: 'no-store', signal: AbortSignal.timeout(10000)
     });
     const payload = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(payload?.error?.message || 'تعذر تهيئة اتصال شاشة العرض');
+    if (!response.ok || !payload.idToken || !payload.refreshToken || !payload.localId) throw identityError(response, payload, 'screen_auth_failed');
     return payload;
 }
 
-async function getScreenToken(config, storage, forceRefresh = false) {
+export async function getScreenToken(config, storage, forceRefresh = false) {
     let session = readStoredJson(storage, BOARD_AUTH_KEY, null);
     if (!forceRefresh && session?.idToken && session.expiresAt > Date.now() + 30000) return session.idToken;
     if (session?.refreshToken) {
@@ -89,10 +104,13 @@ async function getScreenToken(config, storage, forceRefresh = false) {
         });
         const payload = await response.json().catch(() => ({}));
         if (response.ok && payload.id_token) {
-            session = { idToken: payload.id_token, refreshToken: payload.refresh_token, uid: payload.user_id || session.uid, expiresAt: Date.now() + Number(payload.expires_in || 3600) * 1000 };
+            session = { idToken: payload.id_token, refreshToken: payload.refresh_token || session.refreshToken, uid: payload.user_id || session.uid, expiresAt: Date.now() + Number(payload.expires_in || 3600) * 1000 };
             storage.setItem(BOARD_AUTH_KEY, JSON.stringify(session));
             return session.idToken;
         }
+        const error = identityError(response, payload, 'screen_refresh_failed');
+        // A transport failure, quota limit or denied account must not replace the approved display identity.
+        if (![400, 401, 404].includes(error.status) || !INVALID_REFRESH_CODES.has(error.code)) throw error;
     }
     session = await firebaseIdentityRequest(config, 'accounts:signUp', { returnSecureToken: true });
     const saved = { idToken: session.idToken, refreshToken: session.refreshToken, uid: session.localId, expiresAt: Date.now() + Number(session.expiresIn || 3600) * 1000 };
@@ -100,7 +118,7 @@ async function getScreenToken(config, storage, forceRefresh = false) {
     return saved.idToken;
 }
 
-export function createCallReceiver({ storage = globalThis.localStorage, onConnectionChange = () => {}, audioCache = createAnnouncementAudioCache(), loadStaticAsset = createAnnouncementAssetLoader() } = {}) {
+export function createCallReceiver({ storage = localStorageOrNull(), onConnectionChange = () => {}, audioCache = createAnnouncementAudioCache(), loadStaticAsset = createAnnouncementAssetLoader() } = {}) {
     let destroyed = false;
     let retryDelay = 1800;
     let retryTimer = null;
@@ -117,13 +135,54 @@ export function createCallReceiver({ storage = globalThis.localStorage, onConnec
     let streamTask = null;
     let configRequest = null;
     let tokenRequest = null;
+    let refreshingToken = false;
     let wakeRetry = null;
+    let nextFallbackAt = 0;
+    let lastFallbackSuccessAt = null;
+    let feedMode = 'connecting';
+    let feedFailures = 0;
+    let lastFeedFailure = '';
+    let memoryAuth = null;
+    let authStorageFailed = false;
+    const authStorage = {
+        getItem(key) {
+            try {
+                if (!authStorageFailed) memoryAuth = storage?.getItem(key) || memoryAuth;
+            } catch { /* Use the last session read by this tab. */ }
+            return memoryAuth;
+        },
+        setItem(key, value) {
+            memoryAuth = value;
+            try { storage?.setItem(key, value); authStorageFailed = false; }
+            catch { authStorageFailed = true; }
+        }
+    };
     const acknowledgementChains = new Map();
     const seenEventIds = new Map();
 
     function screenToken(force = false) {
-        if (!tokenRequest) tokenRequest = getScreenToken(config, storage, force).finally(() => { tokenRequest = null; });
+        if (tokenRequest && force && !refreshingToken) return tokenRequest.catch(() => {}).then(() => screenToken(true));
+        if (!tokenRequest) {
+            refreshingToken = force;
+            tokenRequest = getScreenToken(config, authStorage, force).finally(() => { tokenRequest = null; });
+        }
         return tokenRequest;
+    }
+
+    function setFeedMode(mode) {
+        if (feedMode === mode) return;
+        feedMode = mode;
+        onConnectionChange(mode === 'stream' || mode === 'fallback', mode);
+    }
+
+    async function fetchScreenAudio(url, timeout) {
+        const request = token => fetch(url, {
+            headers: { Authorization: 'Bearer ' + token }, cache: 'no-store', signal: AbortSignal.timeout(timeout)
+        });
+        const first = await request(await screenToken());
+        if (first.status !== 401) return first;
+        await first.body?.cancel().catch(() => {});
+        return request(await screenToken(true));
     }
 
     function acknowledge(eventId, status) {
@@ -212,14 +271,10 @@ export function createCallReceiver({ storage = globalThis.localStorage, onConnec
                 callType: event.callType,
                 loadAsset: () => loadStaticAsset(event.audioCacheKey),
                 loadGenerated: async () => {
-                    const idToken = await screenToken();
                     const audioUrl = new URL('/api/control/audio', window.location.origin);
                     audioUrl.searchParams.set('key', event.audioCacheKey);
                     audioUrl.searchParams.set('event', event.id);
-                    const response = await fetch(audioUrl, {
-                        headers: { Authorization: 'Bearer ' + idToken }, cache: 'no-store',
-                        signal: AbortSignal.timeout(35000)
-                    });
+                    const response = await fetchScreenAudio(audioUrl, 35000);
                     if (!response.ok || !response.headers.get('content-type')?.toLowerCase().startsWith('audio/wav')) {
                         throw audioResponseError(response);
                     }
@@ -251,13 +306,13 @@ export function createCallReceiver({ storage = globalThis.localStorage, onConnec
             if (result.completedRepetitions === 2 || hasCompletedAudio(audioId)) {
                 saveProcessed(storage, event.id);
                 if (ownedAttempt || isAudioDeliveryOwner()) void acknowledge(event.id, 'audio_completed');
-            } else if (ownedAttempt || isAudioDeliveryOwner()) {
+            } else if ((ownedAttempt || isAudioDeliveryOwner()) && !['interrupted', 'irrelevant'].includes(result.reason)) {
                 if (currentAnnouncementId === event.id) {
                     renderCall(event, result.reason === 'expired'
-                        ? 'انتهت مهلة النداء قبل اكتمال الصوت'
+                        ? result.cause === 'autoplay_blocked' ? 'انتهت المهلة والمتصفح لم يسمح بالصوت' : 'انتهت مهلة النداء قبل اكتمال الصوت'
                         : 'لم يكتمل تشغيل النداء على شاشة العرض');
                 }
-                if (result.reason !== 'interrupted') void acknowledge(event.id, 'audio_failed');
+                void acknowledge(event.id, 'audio_failed');
             }
         }).catch(() => reportAudioDiagnostic('delivery_callback_failed', { level: 'admin' }));
     }
@@ -296,10 +351,36 @@ export function createCallReceiver({ storage = globalThis.localStorage, onConnec
         if (next?.id === id) markDisplayed(next);
     }
 
+    async function pollFeed(url) {
+        const controller = new AbortController();
+        const timeout = setTimeout(() => controller.abort(), 6000);
+        streamRequest = controller;
+        try {
+            const response = await fetch(url, { headers: { Accept: 'application/json' }, cache: 'no-store', signal: controller.signal });
+            if (!response.ok) return response.status;
+            const data = await response.json();
+            if (!destroyed && !suspended && !controller.signal.aborted && (data === null || (typeof data === 'object' && !Array.isArray(data)))) {
+                applyStreamUpdate('put', { path: '/', data });
+                lastFallbackSuccessAt = Date.now();
+                setFeedMode('fallback');
+            }
+            return response.status;
+        } catch { return 0; }
+        finally {
+            clearTimeout(timeout);
+            controller.abort();
+            if (streamRequest === controller) streamRequest = null;
+        }
+    }
+
     async function consumeStream() {
         let forceRefresh = false;
         while (!destroyed && !suspended) {
             let watchdog;
+            let feedUrl;
+            let retryAt = 0;
+            let allowFallback = false;
+            let hasFrame = false;
             const controller = new AbortController();
             streamRequest = controller;
             const armWatchdog = () => {
@@ -311,14 +392,16 @@ export function createCallReceiver({ storage = globalThis.localStorage, onConnec
                 if (destroyed || suspended || controller.signal.aborted) return;
                 const idToken = await screenToken(forceRefresh);
                 forceRefresh = false;
-                const url = `${config.databaseUrl.replace(/\/$/, '')}/${config.feedPath}.json?auth=${encodeURIComponent(idToken)}`;
-                armWatchdog();
-                const response = await fetch(url, { headers: { Accept: 'text/event-stream' }, cache: 'no-store', redirect: 'follow', signal: controller.signal });
+                if (destroyed || suspended || controller.signal.aborted) return;
+                feedUrl = `${config.databaseUrl.replace(/\/$/, '')}/${config.feedPath}.json?auth=${encodeURIComponent(idToken)}`;
+                watchdog = setTimeout(() => controller.abort('stream_connect_timeout'), FEED_CONNECT_TIMEOUT_MS);
+                const response = await fetch(feedUrl, { headers: { Accept: 'text/event-stream' }, cache: 'no-store', redirect: 'follow', signal: controller.signal });
                 if (!response.ok || !response.body || !/^text\/event-stream\b/i.test(response.headers.get('Content-Type') || '')) {
-                    throw Object.assign(new Error('تعذر فتح بث شاشة العرض'), { status: response.status, code: 'stream_unavailable' });
+                    throw Object.assign(new Error('تعذر فتح بث شاشة العرض'), {
+                        status: response.status, code: 'stream_unavailable', retryAt: responseRetryAt(response)
+                    });
                 }
-                retryDelay = 1800;
-                onConnectionChange(true);
+                const openedAt = Date.now();
                 const reader = response.body.getReader();
                 currentStreamReader = reader;
                 const decoder = new TextDecoder();
@@ -332,8 +415,20 @@ export function createCallReceiver({ storage = globalThis.localStorage, onConnec
                     }
                     if (eventName === 'cancel') throw Object.assign(new Error('database-read-not-authorized'), { code: 'firebase_read_cancelled' });
                     if (dataLines.length) {
-                        try { applyStreamUpdate(eventName, JSON.parse(dataLines.join('\n'))); }
-                        catch (error) { if (error.message === 'screen-token-expired' || error.message === 'database-read-not-authorized') throw error; }
+                        let payload;
+                        try { payload = JSON.parse(dataLines.join('\n')); } catch { /* Ignore malformed frames. */ }
+                        if (payload !== undefined && ['put', 'patch', 'keep-alive'].includes(eventName)) {
+                            applyStreamUpdate(eventName, payload);
+                            if (!hasFrame && feedFailures) reportAudioDiagnostic('call_feed_restored', { mode: 'stream' });
+                            hasFrame = true;
+                            armWatchdog();
+                            setFeedMode('stream');
+                            if (eventName === 'keep-alive' || Date.now() - openedAt >= 30000) {
+                                retryDelay = 1800;
+                                feedFailures = 0;
+                                lastFeedFailure = '';
+                            }
+                        }
                     }
                     eventName = 'message';
                     dataLines = [];
@@ -342,7 +437,7 @@ export function createCallReceiver({ storage = globalThis.localStorage, onConnec
                     const { done, value } = await reader.read();
                     if (done) break;
                     if (destroyed || suspended) break;
-                    armWatchdog();
+                    if (hasFrame) armWatchdog();
                     buffer += decoder.decode(value, { stream: true });
                     let newline;
                     while ((newline = buffer.indexOf('\n')) !== -1) {
@@ -354,15 +449,21 @@ export function createCallReceiver({ storage = globalThis.localStorage, onConnec
                         else if (line.startsWith('data:')) dataLines.push(line.slice(5).trimStart());
                     }
                 }
-                if (!destroyed && !suspended) throw new Error('انقطع بث النداءات');
+                if (!destroyed && !suspended) throw Object.assign(new Error('انقطع بث النداءات'), { code: 'stream_closed' });
             } catch (error) {
-                onConnectionChange(false);
                 if (destroyed || suspended) break;
-                if (error?.message?.includes('token-expired') || error?.status === 401) forceRefresh = true;
-                reportAudioDiagnostic('call_feed_retry', {
-                    reason: controller.signal.reason === 'stream_idle' ? 'stream_idle' : error?.code || error?.name || 'stream_closed',
-                    httpStatus: error?.status, delayMs: retryDelay
-                });
+                if (error?.code === 'firebase_token_expired' || (feedUrl && error?.status === 401)) forceRefresh = true;
+                retryAt = Number(error?.retryAt) || 0;
+                allowFallback = Boolean(feedUrl) && !forceRefresh && error?.code !== 'firebase_read_cancelled'
+                    && (!error?.status || error.status === 200 || error.status === 408 || error.status >= 500);
+                const abortReason = controller.signal.reason;
+                const reason = ['stream_idle', 'stream_connect_timeout'].includes(abortReason) ? abortReason : error?.code || error?.name || 'stream_closed';
+                feedFailures++;
+                const failure = `${reason}:${error?.status || ''}`;
+                if (lastFeedFailure !== failure) {
+                    reportAudioDiagnostic('call_feed_retry', { reason, httpStatus: error?.status, delayMs: Math.max(retryDelay, retryAt - Date.now()) });
+                    lastFeedFailure = failure;
+                }
             } finally {
                 clearTimeout(watchdog);
                 controller.abort();
@@ -371,9 +472,18 @@ export function createCallReceiver({ storage = globalThis.localStorage, onConnec
                 if (streamRequest === controller) streamRequest = null;
             }
             if (destroyed || suspended) break;
+            if (allowFallback && Date.now() >= Math.max(nextFallbackAt, retryAt)) {
+                nextFallbackAt = Date.now() + FEED_FALLBACK_INTERVAL_MS;
+                const status = await pollFeed(feedUrl);
+                if (status === 401) forceRefresh = true;
+            }
+            if (destroyed || suspended) break;
+            const fallbackFresh = lastFallbackSuccessAt !== null && Date.now() - lastFallbackSuccessAt < 2 * FEED_FALLBACK_INTERVAL_MS;
+            if (fallbackFresh && allowFallback && !forceRefresh) setFeedMode('fallback');
+            else if (feedFailures >= 2 || feedMode === 'fallback') setFeedMode('offline');
             await new Promise(resolve => {
                 wakeRetry = resolve;
-                retryTimer = setTimeout(resolve, retryDelay);
+                retryTimer = setTimeout(resolve, Math.min(2147483647, Math.max(retryDelay, retryAt - Date.now())));
             });
             clearTimeout(retryTimer);
             retryTimer = null;
@@ -424,11 +534,8 @@ export function createCallReceiver({ storage = globalThis.localStorage, onConnec
         getManifest: async () => (await configure())?.prayerAudio,
         loadGenerated: async ({ key, kind, cacheKey }) => {
             if (destroyed || !config) throw new Error('اتصال شاشة العرض غير متاح');
-            const idToken = await screenToken();
             const query = new URLSearchParams({ key, kind, cache: cacheKey });
-            const response = await fetch(`/api/control/prayer-audio?${query}`, {
-                headers: { Authorization: `Bearer ${idToken}` }, cache: 'no-store', signal: AbortSignal.timeout(18000)
-            });
+            const response = await fetchScreenAudio(`/api/control/prayer-audio?${query}`, 18000);
             if (!response.ok || response.headers.get('X-Audio-Cache-Key') !== cacheKey
                 || !response.headers.get('content-type')?.toLowerCase().startsWith('audio/wav')) {
                 throw audioResponseError(response);

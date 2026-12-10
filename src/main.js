@@ -93,6 +93,7 @@ let callReceiver = null;
 let prayerAlertStatusTimeout = null;
 let dhikrSlider = null;
 let currentAudioState = AUDIO_STATE.LOCKED;
+let callFeedMode = 'connecting';
 const IQAMA_PRAYER_KEYS = ['Fajr', 'Dhuhr', 'Asr', 'Maghrib', 'Isha'];
 let meetingGridResizeObserver = null;
 let meetingGridResizeFrame = 0;
@@ -754,21 +755,29 @@ function updateVoiceReminderStatus() {
     if (!container || !text) return;
 
     const reminder = getNextAudioReminder(activeMeetings, formatTodayDate());
+    const needsAttention = callFeedMode === 'offline' || (reminder.state !== 'muted' && currentAudioState !== AUDIO_STATE.ENABLED);
     container.classList.toggle('is-muted', reminder.state === 'muted');
     container.classList.toggle('is-due', reminder.state === 'scheduled' && reminder.secondsUntil === 0);
+    container.classList.toggle('needs-attention', needsAttention);
 
+    let status;
     if (reminder.state !== 'muted' && currentAudioState === AUDIO_STATE.LOCKED) {
-        text.textContent = 'اضغط داخل صفحة العرض للسماح بالصوت';
+        status = 'اضغط داخل صفحة العرض للسماح بالصوت';
     } else if (reminder.state === 'muted') {
-        text.textContent = 'النداء الصوتي متوقف';
+        status = 'النداء الصوتي متوقف';
+    } else if (currentAudioState === AUDIO_STATE.FAILED) {
+        status = 'تعذّر تشغيل الصوت مؤقتًا';
     } else if (reminder.state === 'scheduled') {
         const alertLabel = 'تذكير الاجتماع';
-        text.textContent = reminder.secondsUntil === 0
+        status = reminder.secondsUntil === 0
             ? `${alertLabel} مستحق الآن`
             : `${alertLabel} بعد ${formatDuration(reminder.secondsUntil)}`;
     } else {
-        text.textContent = 'لا يوجد نداء صوتي متبقٍ اليوم';
+        status = 'لا يوجد نداء صوتي متبقٍ اليوم';
     }
+    if (callFeedMode === 'offline') status = 'اتصال النداءات الإدارية منقطع؛ جارٍ إعادة الاتصال'
+        + (reminder.state !== 'muted' && currentAudioState !== AUDIO_STATE.ENABLED ? ` · ${status}` : '');
+    if (text.textContent !== status) text.textContent = status;
 }
 
 // ========================================
@@ -1171,7 +1180,10 @@ async function initApp() {
         city: settings.prayerCity,
         getIqamaSettings: () => getSettings().prayerIqama
     });
-    callReceiver = createCallReceiver();
+    callReceiver = createCallReceiver({ onConnectionChange: (_, mode) => {
+        callFeedMode = mode;
+        updateVoiceReminderStatus();
+    } });
     prayerAlerts = createPrayerAlerts({
         getSnapshot: () => prayerCard.getSnapshot(),
         // All tabs can discover due events; the shared playback owner alone can play them.
