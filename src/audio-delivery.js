@@ -85,9 +85,9 @@ export function createAudioDelivery({
         } catch { /* In-memory progress is still available in this tab. */ }
     }
 
-    function unlock({ userGesture = false } = {}) {
+    function unlock({ userGesture = false, recheck = false } = {}) {
         if (!isEnabled() || suspended) return Promise.resolve(false);
-        if (state === AUDIO_STATE.ENABLED) return Promise.resolve(true);
+        if (state === AUDIO_STATE.ENABLED && (!recheck || queue.activeLevel || output.busy)) return Promise.resolve(true);
         if (probe) {
             if (!userGesture || probeFromGesture) return probe;
             output.cancel('superseded');

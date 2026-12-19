@@ -1221,7 +1221,29 @@ async function initApp() {
     }
 
     // Audio State UI Handling
+    const activation = document.getElementById('audio-activation');
+    function renderAudioPrompt() {
+        const visible = getSettings().soundEnabled && currentAudioState !== AUDIO_STATE.ENABLED;
+        activation.hidden = !visible;
+        activation.querySelector('strong').textContent = currentAudioState === AUDIO_STATE.FAILED
+            ? 'تعذّر تشغيل صوت التنبيهات' : 'صوت التنبيهات متوقف';
+        activation.querySelector('span').textContent = currentAudioState === AUDIO_STATE.FAILED
+            ? 'اضغط هنا لإعادة المحاولة' : 'اضغط هنا لتفعيل الصوت';
+    }
+    const checkAudio = (initial = false) => {
+        if (!getSettings().soundEnabled) return renderAudioPrompt();
+        const check = initial ? unlockAudio() : unlockAudio({ recheck: true });
+        void check.then(renderAudioPrompt);
+    };
+    activation.addEventListener('click', event => {
+        if (!event.isTrusted) return;
+        void unlockAudio({ userGesture: true }).then(ok => {
+            renderAudioPrompt();
+            if (!ok && !activation.hidden) activation.querySelector('span').textContent = 'تعذّر التفعيل. تحقق من إذن الصوت ثم اضغط للمحاولة';
+        });
+    });
     const resumeAudioFromGesture = event => {
+        if (activation.contains(event.target)) return;
         if (!event.isTrusted || !getSettings().soundEnabled || currentAudioState === AUDIO_STATE.ENABLED) return;
         void unlockAudio({ userGesture: navigator.userActivation?.isActive !== false });
     };
@@ -1246,12 +1268,13 @@ async function initApp() {
 
     setAudioStateListener((state) => {
         currentAudioState = state;
+        renderAudioPrompt();
         updateVoiceReminderStatus();
         if (state === AUDIO_STATE.ENABLED) {
             prayerAlerts?.tick(new Date());
         }
     });
-    if (settings.soundEnabled) void unlockAudio();
+    if (settings.soundEnabled) checkAudio(true);
 
     if (layoutPreviewMeetings) {
         activeMeetings = layoutPreviewMeetings;
@@ -1366,6 +1389,7 @@ async function initApp() {
         prayerCard?.tick(now);
         prayerAlerts?.resume(now);
         resumeAudioPlayback({ recovery: resume || recovery });
+        if (resume) checkAudio();
     }
     function freezeAlerts() {
         frozen = true;
@@ -1381,6 +1405,10 @@ async function initApp() {
     });
     document.addEventListener('visibilitychange', () => {
         reportAudioDiagnostic('visibility_changed');
+        if (!frozen && document.visibilityState === 'visible') {
+            void callReceiver?.checkSession();
+            checkAudio();
+        }
         if (document.body.classList.contains('display-mode') && document.visibilityState === 'visible') requestScreenWakeLock();
         recheckAlerts();
     });

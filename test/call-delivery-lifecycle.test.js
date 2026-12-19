@@ -5,6 +5,42 @@ import { createAckHandler } from '../server/control/ack.js';
 
 const id = 'isolated-call-12345';
 
+test('screen renews before expiry, keeps the healthy stream during a transient failure and cancels timers on teardown', async t => {
+    t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.now() });
+    let session = JSON.stringify({ uid: 'display', idToken: 'old', refreshToken: 'refresh', expiresAt: Date.now() + 80000 });
+    const storage = { getItem: () => session, setItem: (_, value) => { session = value; } };
+    let refreshes = 0;
+    const feeds = [];
+    t.mock.method(globalThis, 'fetch', async (url, options) => {
+        if (url === '/api/control/config') return Response.json({ firebaseConfigured: true,
+            firebase: { apiKey: 'test', databaseUrl: 'https://db.example.invalid' } });
+        if (url.includes('securetoken.googleapis.com')) {
+            if (++refreshes === 1) return Response.json({}, { status: 503 });
+            return Response.json({ id_token: 'new', refresh_token: 'refresh2', user_id: 'display', expires_in: 3600 });
+        }
+        feeds.push({ token: new URL(url).searchParams.get('auth'), signal: options.signal });
+        return new Response(new ReadableStream({ start(c) {
+            c.enqueue(new TextEncoder().encode('event: put\ndata: {"path":"/","data":null}\n\n'));
+        } }), { headers: { 'Content-Type': 'text/event-stream' } });
+    });
+    const { createCallReceiver } = await import('../src/call-receiver.js');
+    const receiver = createCallReceiver({ storage });
+    t.after(() => receiver.destroy());
+    await settle();
+    t.mock.timers.tick(40000);
+    await settle();
+    assert.equal(refreshes, 1);
+    assert.equal(feeds[0].signal.aborted, false);
+    t.mock.timers.tick(30000);
+    await settle();
+    assert.deepEqual(feeds.map(f => f.token), ['old', 'new']);
+    assert.equal(feeds[0].signal.aborted, true);
+    receiver.destroy();
+    await settle();
+    t.mock.timers.tick(3600000);
+    assert.equal(refreshes, 2);
+});
+
 test('ack transitions remain ordered even when an older writer hits a realtime database conflict', async () => {
     let data = { id, expiresAt: Date.now() + 60000, status: 'sent', audioCacheKey: 'a'.repeat(64) };
     let rev = 1;

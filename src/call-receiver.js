@@ -133,6 +133,7 @@ export function createCallReceiver({ storage = localStorageOrNull(), onConnectio
     let suspended = false;
     let streamRequest = null;
     let streamTask = null;
+    let checkSession = null;
     let configRequest = null;
     let tokenRequest = null;
     let refreshingToken = false;
@@ -377,6 +378,7 @@ export function createCallReceiver({ storage = localStorageOrNull(), onConnectio
         let forceRefresh = false;
         while (!destroyed && !suspended) {
             let watchdog;
+            let renewalTimer;
             let feedUrl;
             let retryAt = 0;
             let allowFallback = false;
@@ -404,6 +406,41 @@ export function createCallReceiver({ storage = localStorageOrNull(), onConnectio
                 const openedAt = Date.now();
                 const reader = response.body.getReader();
                 currentStreamReader = reader;
+                // Keep the old stream alive until a fresh credential is ready.
+                const session = readStoredJson(authStorage, BOARD_AUTH_KEY, null);
+                const expires = Number(session?.expiresAt);
+                if (session?.refreshToken && Number.isFinite(expires)) {
+                    const renewAt = expires - Math.min(300000, Math.max(1000, (expires - openedAt) / 2));
+                    let nextCheck = renewAt;
+                    let renewing = false;
+                    const schedule = () => {
+                        clearTimeout(renewalTimer);
+                        renewalTimer = setTimeout(check, Math.max(1000, nextCheck - Date.now()));
+                    };
+                    const check = async () => {
+                        if (renewing || controller.signal.aborted || Date.now() < nextCheck) return;
+                        renewing = true;
+                        try {
+                            const latest = readStoredJson(authStorage, BOARD_AUTH_KEY, null);
+                            const token = await screenToken(latest?.idToken === idToken);
+                            if (controller.signal.aborted) return;
+                            if (token !== idToken) {
+                                controller.abort('credential_renewed');
+                                void reader.cancel().catch(() => {});
+                                return;
+                            }
+                            nextCheck = Date.now() + 30000;
+                        } catch (error) {
+                            nextCheck = Math.max(Date.now() + 30000, error?.retryAt || 0);
+                            if (!controller.signal.aborted) reportAudioDiagnostic('screen_refresh_deferred', { httpStatus: error?.status });
+                        } finally {
+                            renewing = false;
+                            if (!controller.signal.aborted) schedule();
+                        }
+                    };
+                    checkSession = check;
+                    schedule();
+                }
                 const decoder = new TextDecoder();
                 let buffer = '';
                 let eventName = 'message';
@@ -452,6 +489,10 @@ export function createCallReceiver({ storage = localStorageOrNull(), onConnectio
                 if (!destroyed && !suspended) throw Object.assign(new Error('انقطع بث النداءات'), { code: 'stream_closed' });
             } catch (error) {
                 if (destroyed || suspended) break;
+                if (controller.signal.reason === 'credential_renewed') {
+                    reportAudioDiagnostic('call_feed_renewed');
+                    continue;
+                }
                 if (error?.code === 'firebase_token_expired' || (feedUrl && error?.status === 401)) forceRefresh = true;
                 retryAt = Number(error?.retryAt) || 0;
                 allowFallback = Boolean(feedUrl) && !forceRefresh && error?.code !== 'firebase_read_cancelled'
@@ -465,6 +506,8 @@ export function createCallReceiver({ storage = localStorageOrNull(), onConnectio
                     lastFeedFailure = failure;
                 }
             } finally {
+                clearTimeout(renewalTimer);
+                checkSession = null;
                 clearTimeout(watchdog);
                 controller.abort();
                 void currentStreamReader?.cancel().catch(() => {});
@@ -513,6 +556,7 @@ export function createCallReceiver({ storage = localStorageOrNull(), onConnectio
     function resume() {
         if (destroyed) return;
         suspended = false;
+        void checkSession?.();
         wakeRetry?.();
         if (!streamTask) streamTask = consumeStream().finally(() => {
             streamTask = null;
@@ -545,6 +589,7 @@ export function createCallReceiver({ storage = localStorageOrNull(), onConnectio
     });
     return {
         loadPrayerAudio,
+        checkSession: () => checkSession?.(),
         async authorizeDisplay() {
             await configure();
             const displayToken = await screenToken();

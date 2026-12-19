@@ -30,6 +30,24 @@ function media() {
     return fixture;
 }
 
+test('resume probes an idle enabled player, detects a new lock and never interrupts active speech', async t => {
+    const m = media();
+    const engine = createAudioDelivery({ createPlayer: m.createPlayer, onDiagnostic() {} });
+    t.after(() => engine.stop());
+    await engine.unlock();
+    m.block(true);
+    assert.equal(await engine.unlock({ recheck: true }), false);
+    assert.equal(engine.state, AUDIO_STATE.LOCKED);
+    m.block(false);
+    assert.equal(await engine.unlock({ userGesture: true }), true);
+    const job = engine.enqueue('routine', { clipUrl: '/sounds/a5.mp3', repetitions: 1 });
+    await settle();
+    await engine.unlock({ recheck: true });
+    assert.deepEqual(m.calls, ['activation', 'activation', 'activation', '/sounds/a5.mp3']);
+    m.player.finish();
+    assert.equal((await job).completedRepetitions, 1);
+});
+
 test('a later NotAllowedError holds the unplayed job until a gesture; accepted play is not completion', async () => {
     const m = media();
     const store = memory();

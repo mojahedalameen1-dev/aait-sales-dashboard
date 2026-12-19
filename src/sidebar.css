@@ -68,6 +68,16 @@
 .sidebar .voice-reminder-status svg { width: 12px; height: 12px; }
 .sidebar .voice-reminder-status.is-due { color: #f8d477; }
 .sidebar .voice-reminder-status.needs-attention { color: #f8d477; font-weight: 700; }
+#audio-activation:not([hidden]) {
+    position: fixed; inset: 50% auto auto 50%; transform: translate(-50%, -50%);
+    z-index: 990; display: grid; justify-items: center; gap: 8px;
+    width: min(90vw, 440px); padding: 22px 18px; border-radius: 18px;
+    border: 1px solid #f6ce77; background: #071b24; color: #fff;
+    box-shadow: 0 10px 48px #0009; cursor: pointer; font: inherit;
+}
+#audio-activation strong { font-size: clamp(1.2rem, 2vw, 1.65rem); }
+#audio-activation span { color: #ffe09c; font-weight: 700; }
+#audio-activation:focus-visible { outline: 3px solid #8df1d8; outline-offset: 4px; }
 .sidebar .pressure-summary { margin: 0; padding: 5px 8px; min-height: 0; font-size: .67rem; line-height: 1.5; border-radius: 9px; }
 .sidebar .pressure-summary:not(.has-pressure) { display: none; }
 .sidebar .stats-section { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 7px; margin: 0; }
