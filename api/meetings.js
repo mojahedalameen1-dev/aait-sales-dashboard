@@ -1,17 +1,11 @@
-const DEFAULT_PUBLISH_KEY = '2PACX-1vRMptn5kgbKPmukUxf-9os30G_B3HpvenSged4a5D3GcIS8UgAu9inlHRwe2gq28A';
+import { DEFAULT_PUBLISH_KEY, PREVIOUS_PUBLISH_KEY, DECEMBER_2026_GID } from '../src/meeting-source.js';
 const TIME_ZONE = 'Asia/Riyadh';
 const UPSTREAM_TIMEOUT_MS = 2200;
 const UPSTREAM_ATTEMPTS = 2;
 const RETRY_DELAY_MS = 200;
 const STALE_PAYLOAD_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 const KNOWN_SHEET_GIDS = {
-    'فبراير 2026': '951085024',
-    'مارس 2026': '1826079126',
-    'ابريل 2026': '507439430',
-    'مايو 2026': '1614080437',
-    'يوليو 2026': '1446268678',
-    'اغسطس 2026': '474705831',
-    'سبتمبر 2026': '1360390458'
+    'ديسمبر 2026': DECEMBER_2026_GID
 };
 const resolvedSheetCache = new Map();
 const successfulPayloadCache = new Map();
@@ -23,8 +17,8 @@ const ARABIC_MONTH_NAMES = [
 export function getMeetingsPublishKey(requested = '') {
     const requestedKey = typeof requested === 'string' ? requested.trim() : '';
     const configuredKey = process.env.GOOGLE_SHEETS_PUBLISH_KEY?.trim();
-    const environmentKey = /^2PACX-[A-Za-z0-9_-]+$/.test(configuredKey || '') ? configuredKey : '';
-    const hasValidRequestedKey = /^2PACX-[A-Za-z0-9_-]+$/.test(requestedKey);
+    const environmentKey = configuredKey !== PREVIOUS_PUBLISH_KEY && /^2PACX-[A-Za-z0-9_-]+$/.test(configuredKey || '') ? configuredKey : '';
+    const hasValidRequestedKey = requestedKey !== PREVIOUS_PUBLISH_KEY && /^2PACX-[A-Za-z0-9_-]+$/.test(requestedKey);
     return environmentKey && (!hasValidRequestedKey || requestedKey === DEFAULT_PUBLISH_KEY)
         ? environmentKey : hasValidRequestedKey ? requestedKey : DEFAULT_PUBLISH_KEY;
 }
@@ -135,10 +129,7 @@ async function resolveSheet(publishKey, sheetName) {
  * to the public stale cache: callers must fail closed when the source is down.
  */
 export async function fetchCurrentMeetingsCsv() {
-    const configuredKey = process.env.GOOGLE_SHEETS_PUBLISH_KEY?.trim();
-    const publishKey = /^2PACX-[A-Za-z0-9_-]+$/.test(configuredKey || '')
-        ? configuredKey
-        : DEFAULT_PUBLISH_KEY;
+    const publishKey = getMeetingsPublishKey();
     const sheetName = getCurrentSheetName();
     const target = await resolveSheet(publishKey, sheetName);
     const csvUrl = `https://docs.google.com/spreadsheets/d/e/${publishKey}/pub?gid=${target.gid}&single=true&output=csv`;

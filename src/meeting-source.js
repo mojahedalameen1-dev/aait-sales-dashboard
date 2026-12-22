@@ -1,0 +1,3 @@
+export const DEFAULT_PUBLISH_KEY = '2PACX-1vTKE50T-03y2OpiZbygAG2By0i95OMAYzQSGD7TTxgrlyA0pmAaH5ZcqabGdbnkryNX5Di3-ciCd2er';
+export const PREVIOUS_PUBLISH_KEY = '2PACX-1vRMptn5kgbKPmukUxf-9os30G_B3HpvenSged4a5D3GcIS8UgAu9inlHRwe2gq28A';
+export const DECEMBER_2026_GID = '1275376744';

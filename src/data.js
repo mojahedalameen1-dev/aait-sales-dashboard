@@ -1,5 +1,6 @@
 import { APP_TIME_ZONE, DEFAULT_MEETING_DURATION_MINUTES } from './config.js';
 import { resolveIqamaSettings } from './prayer-iqama.js';
+import { DEFAULT_PUBLISH_KEY, PREVIOUS_PUBLISH_KEY, DECEMBER_2026_GID } from './meeting-source.js';
 
 // ========================================
 // 🔧 SETTINGS & CONFIG
@@ -13,16 +14,11 @@ const STORAGE_KEY_SOURCE = 'aait_meetings_source';
 const FETCH_TIMEOUT_MS = 15000;
 const STALE_AFTER_MS = 5 * 60 * 1000;
 const LOCAL_TAB_GIDS = {
-    '2026-02': '951085024',
-    '2026-03': '1826079126',
-    '2026-04': '507439430',
-    '2026-05': '1614080437',
-    '2026-07': '1446268678',
-    '2026-08': '474705831'
+    '2026-12': DECEMBER_2026_GID
 };
 
 const DEFAULT_SETTINGS = {
-    sheetId: '', // User must provide this
+    sheetId: '',
     refreshInterval: 1,
     soundEnabled: true
 };
@@ -34,6 +30,7 @@ export function getSettings() {
     try {
         const stored = localStorage.getItem(STORAGE_KEY_SETTINGS);
         const settings = stored ? { ...DEFAULT_SETTINGS, ...JSON.parse(stored) } : { ...DEFAULT_SETTINGS };
+        if (settings.sheetId === PREVIOUS_PUBLISH_KEY) settings.sheetId = '';
         return { ...settings, prayerIqama: resolveIqamaSettings(settings.prayerIqama) };
     } catch {
         return { ...DEFAULT_SETTINGS, prayerIqama: resolveIqamaSettings() };
@@ -71,9 +68,6 @@ export function updateSettings(newSettings) {
 // ========================================
 // 📥 CSV Fetch & Parse
 // ========================================
-
-// Default Publish Key (for /d/e/ format — only this works publicly)
-const DEFAULT_PUBLISH_KEY = '2PACX-1vRMptn5kgbKPmukUxf-9os30G_B3HpvenSged4a5D3GcIS8UgAu9inlHRwe2gq28A';
 
 const ARABIC_MONTH_NAMES = [
     'يناير', 'فبراير', 'مارس', 'ابريل', 'مايو', 'يونيو',
