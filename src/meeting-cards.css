@@ -184,6 +184,57 @@
 }
 
 .mc-details > * { min-width: 0; max-width: 100%; }
+
+/* A separate confirmation seal, legible on every engineer's colour. */
+.mc-confirmation {
+    --signal: 208 219 231;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    justify-self: center;
+    direction: rtl;
+    flex: none;
+    gap: .48em;
+    margin-block-end: clamp(3px, 2cqh, 12px);
+    padding: .32em .85em .32em .95em;
+    border-radius: 999px;
+    border: 1px solid rgb(var(--signal) / .7);
+    background: linear-gradient(110deg, rgb(var(--signal) / .06), rgb(var(--signal) / .17)), rgba(4, 14, 25, .94);
+    box-shadow: inset 0 1px 0 #ffffff17, 0 4px 12px #0003;
+    color: rgb(var(--signal));
+    font-size: clamp(15px, min(7cqw, 7cqh), 21px);
+    font-weight: 700;
+    line-height: 1.35;
+    white-space: nowrap;
+}
+.mc-confirmation svg { width: 1.12em; height: 1.12em; stroke-width: 2.3; flex: none; }
+.mc-confirmation.tone-confirmed { --signal: 91 255 189; }
+.mc-confirmation.tone-pending { --signal: 138 215 255; }
+.mc-confirmation.tone-unanswered { --signal: 255 202 98; }
+.mc-confirmation.tone-unconfirmed { --signal: 255 145 161; }
+.mc-confirmation.needs-follow-up { outline: 2px solid rgb(var(--signal) / .4); outline-offset: 2px; }
+@media (prefers-reduced-motion: no-preference) {
+    .mc-confirmation.needs-follow-up { animation: confirmation-halo 2.8s ease-in-out infinite; }
+    @keyframes confirmation-halo {
+        50% { box-shadow: 0 0 18px 3px rgb(var(--signal) / .52); outline-color: rgb(var(--signal) / .95); }
+    }
+}
+
+@container (max-height: 215px) {
+    #meetings-grid.layout-normal .mc-details:has(.mc-confirmation) { gap: 2px; }
+    #meetings-grid.layout-normal .mc-confirmation { margin: 0; padding-block: 1px; font-size: 14px; }
+    #meetings-grid.layout-normal .mc-details:has(.mc-confirmation) :is(.mc-client, .mc-project-desc) { -webkit-line-clamp: 1; }
+}
+@container (max-height: 177px) {
+    #meetings-grid.layout-normal .mc-details:has(.mc-confirmation) .mc-project-desc { display: none; }
+    #meetings-grid.layout-normal .card-content { gap: 0; }
+    #meetings-grid.layout-normal .mc-details { gap: 1px; }
+    #meetings-grid.layout-normal .meeting-card .mc-client { font-size: 17px; }
+    #meetings-grid.layout-normal .meeting-card .mc-engineer { font-size: 14px; }
+    #meetings-grid.layout-normal .mc-footer { padding: 0; }
+    #meetings-grid.layout-normal .meeting-card .mc-time { font-size: 17px; }
+    #meetings-grid.layout-normal .meeting-card :is(.mc-type-badge,.mc-ticket-pill) { padding: 0 6px; font-size: 12px; }
+}
 .meeting-card .mc-client,
 .meeting-card .mc-project-desc,
 .meeting-card .mc-engineer {
@@ -354,6 +405,42 @@
 #meetings-grid.layout-compact .mc-project-desc { grid-column: 1 / -1; grid-row: 2; padding: 0; border: 0; background: transparent; text-align: center; font-size: 12px; line-height: 1.2; -webkit-line-clamp: 1; }
 #meetings-grid.layout-compact .mc-engineer { grid-column: 1; grid-row: 3; justify-self: stretch; width: 100%; min-width: 0; text-align: start; font-size: clamp(15px, min(7cqw, 11cqh), 17px); line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #meetings-grid.layout-compact .mc-meta { grid-column: 2; grid-row: 3; width: auto; justify-content: end; gap: 3px; }
+#meetings-grid.layout-compact .mc-confirmation {
+    grid-column: 1 / -1;
+    grid-row: 1;
+    margin: 0;
+    padding: 1px 9px;
+    font-size: clamp(12px, 8cqh, 16px);
+}
+#meetings-grid.layout-compact .mc-confirmation ~ .mc-client { grid-row: 2; -webkit-line-clamp: 1; }
+#meetings-grid.layout-compact .mc-confirmation ~ .mc-project-desc { grid-row: 3; }
+#meetings-grid.layout-compact .mc-confirmation ~ :is(.mc-engineer, .mc-meta) { grid-row: 4; }
+@container (max-height: 142px) {
+    #meetings-grid.layout-compact .mc-confirmation ~ .mc-project-desc { display: none; }
+}
+@container (max-height: 125px) {
+    #meetings-grid.layout-compact .meeting-card .mc-quick-join { margin-left: auto; }
+    #meetings-grid.layout-compact .meeting-card :is(.mc-quick-join,.mc-status) span { display: none; }
+    #meetings-grid.layout-compact .meeting-card .mc-status { min-width: 25px; }
+    #meetings-grid.layout-compact .meeting-card .mc-location-state { max-width: 46px; padding-inline: 2px; font-size: 10px; }
+    #meetings-grid.layout-compact .meeting-card .mc-client { -webkit-line-clamp: 1; font-size: 15px; line-height: 1.15; }
+    #meetings-grid.layout-compact .meeting-card .mc-engineer { font-size: 14px; line-height: 1.1; }
+    #meetings-grid.layout-compact .mc-footer { padding: 0; }
+    #meetings-grid.layout-compact .meeting-card .mc-relative { padding-block: 0; font-size: 11px; }
+    #meetings-grid.layout-compact .meeting-card .mc-time { font-size: 15px; }
+    #meetings-grid.layout-compact .meeting-card :is(.mc-ticket-pill,.mc-type-badge) { padding: 0 3px; font-size: 11px; }
+    #meetings-grid.layout-compact .mc-project-desc { display: none; }
+    #meetings-grid.layout-compact .mc-confirmation {
+        position: absolute;
+        inset: -25px auto auto;
+        grid-area: auto;
+        left: 46%;
+        transform: translateX(-50%);
+        padding: 2px 4px;
+        gap: 3px;
+        font-size: 11px;
+    }
+}
 #meetings-grid.layout-compact .meeting-card .mc-type-badge,
 #meetings-grid.layout-compact .meeting-card .mc-ticket-pill { padding: 1px 6px; }
 #meetings-grid.layout-compact .mc-footer { padding: 1px 0; gap: 4px; }
@@ -431,6 +518,37 @@
 }
 #meetings-grid.layout-ultra .mc-details,
 #meetings-grid.layout-ultra .mc-footer { display: contents; }
+#meetings-grid.layout-ultra .mc-confirmation {
+    position: absolute;
+    top: 0;
+    left: 14px;
+    margin: 0;
+    padding: 0 5px;
+    gap: 3px;
+    font-size: 11px;
+    line-height: 15px;
+    border-radius: 6px;
+    outline-offset: 0;
+}
+@container (max-width: 184px) {
+    #meetings-grid.layout-ultra .mc-confirmation.tone-pending { font-size: 10px; padding-inline: 2px; }
+    #meetings-grid.layout-ultra .mc-confirmation.tone-pending svg { display: none; }
+}
+@container (max-width: 161px) {
+    #meetings-grid.layout-ultra .mc-confirmation { font-size: 10px; padding-inline: 2px; }
+    #meetings-grid.layout-ultra .meeting-card .mc-meta .mc-ticket-pill { font-size: 10px; padding-inline: 2px; }
+}
+@container (max-height: 70px) {
+    #meetings-grid.layout-ultra .meeting-card .mc-details .mc-ultra-title {
+        -webkit-line-clamp: 1;
+        align-self: center;
+        line-height: 1.2;
+    }
+}
+@media (min-width: 761px) and (max-height: 800px) {
+    #meetings-grid.layout-normal .meeting-card { padding-block: 6px; gap: 3px; }
+    #meetings-grid.layout-compact .meeting-card { padding-block: 3px; }
+}
 #meetings-grid.layout-ultra .meeting-card .mc-ultra-title {
     grid-column: 1 / -1;
     grid-row: 1;

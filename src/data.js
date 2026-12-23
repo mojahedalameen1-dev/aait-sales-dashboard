@@ -10,7 +10,8 @@ const STORAGE_KEY_SETTINGS = 'aait_settings';
 const STORAGE_KEY_DATA = 'aait_meetings_data';
 const STORAGE_KEY_LAST_SYNC = 'aait_last_sync';
 const STORAGE_KEY_DATA_UPDATED_AT = 'aait_data_updated_at';
-const STORAGE_KEY_SOURCE = 'aait_meetings_source';
+// Older cached rows could contain confirmation text in the outcome and URL slots.
+const STORAGE_KEY_SOURCE = 'aait_meetings_source_v2';
 const FETCH_TIMEOUT_MS = 15000;
 const STALE_AFTER_MS = 5 * 60 * 1000;
 const LOCAL_TAB_GIDS = {
@@ -60,6 +61,7 @@ export function updateSettings(newSettings) {
  * @property {string} team        — Responsible team/person
  * @property {string} via         — Meeting channel
  * @property {string} status      — Meeting status
+ * @property {string} confirmation — Attendance confirmation, independent of the outcome
  * @property {string} ticketUrl   — CRM ticket URL
  * @property {string} meetUrl     — Google Meet URL
  * @property {string} clientStatus— Client status
@@ -214,28 +216,41 @@ export function parseCSV(csvText) {
 /**
  * 🔑 Forward Fill Algorithm
  */
-function forwardFillDates(rows) {
+function forwardFillDates(rows, dateIndex) {
     let currentDate = '';
 
     return rows.map(row => {
-        const dateField = (row[0] || '').trim();
+        const dateField = (row[dateIndex] || '').trim();
         if (dateField && /[\d٠-٩۰-۹]/.test(dateField) && /[/-]/.test(dateField)) {
             currentDate = normalizeDate(dateField);
         }
         // Return row with filled date
-        return [currentDate, ...row.slice(1)];
+        const filled = [...row];
+        filled[dateIndex] = currentDate;
+        return filled;
     });
 }
 
-/**
- * Detect if a row is a date header row (only date, rest empty)
- */
-function isDateHeaderRow(row) {
-    const project = (row[1] || '').trim();
-    const time = String(row[3] || row[4] || '').trim();
-
-    // If no project AND no time, it's a structural/header row
-    return !project && !time;
+function meetingColumns(header) {
+    const clean = value => normalizeMeetingStatus(value).replace(/[\sـ\u200e\u200f]+/g, '').replace(/ة/g, 'ه');
+    const names = header.map(clean);
+    const find = (...aliases) => {
+        const keys = aliases.map(clean);
+        const index = names.findIndex(name => keys.includes(name));
+        return index < 0 ? undefined : index;
+    };
+    return {
+        date: find('التاريخ', 'تاريخ الاجتماع', 'date') ?? 0,
+        project: find('مختصر فكرة المشروع', 'اسم المشروع', 'المشروع', 'project') ?? 1,
+        team: find('الفريق المسؤول', 'المهندس', 'الفريق', 'owner', 'team') ?? 2,
+        time: find('الساعة', 'الوقت', 'وقت الاجتماع', 'time'),
+        via: find('من خلال', 'طريقة الاجتماع', 'via'),
+        confirmation: find('تأكيد الاجتماع', 'حالة التأكيد', 'confirmation'),
+        status: find('حالة الاجتماع', 'status'),
+        ticket: find('رابط التذكرة', 'ticket', 'ticketUrl'),
+        meet: find('رابط الاجتماع', 'meet', 'meetUrl'),
+        client: find('حالة العميل', 'client', 'clientStatus')
+    };
 }
 
 /**
@@ -330,31 +345,22 @@ export function mapRowsToMeetings(rows) {
     if (!Array.isArray(rows) || rows.length === 0) throw new Error('مصدر البيانات فارغ');
     if (rows[0].length < 6) throw new Error('بنية أعمدة جدول الاجتماعات غير صحيحة');
 
-    const dataRows = rows.slice(1);
-    const filledRows = forwardFillDates(dataRows);
+    const columns = meetingColumns(rows[0]);
+    const filledRows = forwardFillDates(rows.slice(1), columns.date);
+    // Only legacy sheets without named link fields use positional links.
+    const legacyLinks = columns.ticket == null && columns.meet == null && columns.confirmation == null;
 
     const meetings = [];
 
 
     for (const row of filledRows) {
-        if (isDateHeaderRow(row)) continue;
-
-        // Check minimum columns existence
-        const project = (row[1] || '').trim();  // B column: اسم المشروع
-        const team    = (row[2] || '').trim();  // C column: الفريق / المهندس
-        const legacyTime = String(row[3] || '').trim();
-        const shiftedTime = String(row[4] || '').trim();
-        const legacyParsedTime = parseTimeStr(legacyTime);
-        const shiftedParsedTime = parseTimeStr(shiftedTime);
-        // The source sheet has an empty D column now, moving meeting time to E.
-        // Keep D as a fallback for older monthly tabs that still use the old layout.
-        const timeIndex = legacyParsedTime ? 3 : shiftedParsedTime ? 4 : legacyTime ? 3 : 4;
-        const time = String(row[timeIndex] || '').trim();
-        const columnOffset = timeIndex - 3;
-
+        const cell = index => String(row[index] ?? '').trim();
+        const project = cell(columns.project);
         if (!project) continue;
-
-        const normalizedTime = timeIndex === 3 ? legacyParsedTime : shiftedParsedTime;
+        const team = cell(columns.team);
+        const timeIndex = columns.time ?? (parseTimeStr(cell(3)) ? 3 : 4);
+        const time = cell(timeIndex);
+        const normalizedTime = parseTimeStr(time);
         if (!normalizedTime || !/^([01]\d|2[0-3]):[0-5]\d$/.test(normalizedTime)) {
             // Blank time cells are common for unscheduled records and placeholders.
             // Warn only when a value exists but cannot be interpreted as a time.
@@ -364,14 +370,14 @@ export function mapRowsToMeetings(rows) {
             continue;
         }
 
-        const date = normalizeDate((row[0] || '').trim());
+        const date = cell(columns.date);
         if (!date) {
             console.warn('[Data] تم تجاهل سجل لاحتوائه على تاريخ غير صالح:', { project, date: row[0] });
             continue;
         }
 
-        const ticketUrl = (row[6 + columnOffset] || '').trim();
-        const meetUrl = (row[7 + columnOffset] || '').trim();
+        const ticketUrl = cell(columns.ticket ?? (legacyLinks ? timeIndex + 3 : undefined));
+        const meetUrl = cell(columns.meet ?? (legacyLinks ? timeIndex + 4 : undefined));
         const identitySource = ticketUrl
             ? [ticketUrl, date, normalizedTime, meetUrl].join('|')
             : meetUrl
@@ -385,11 +391,12 @@ export function mapRowsToMeetings(rows) {
             project: project,
             team: team,
             time: normalizedTime,
-            via: (row[4 + columnOffset] || '').trim(),
-            status: (row[5 + columnOffset] || '').trim(),
+            via: cell(columns.via ?? timeIndex + 1),
+            confirmation: cell(columns.confirmation),
+            status: cell(columns.status ?? (columns.confirmation == null ? timeIndex + 2 : undefined)),
             ticketUrl,
             meetUrl,
-            clientStatus: (row[8 + columnOffset] || '').trim()
+            clientStatus: cell(columns.client ?? (legacyLinks ? timeIndex + 5 : undefined))
         });
     }
 

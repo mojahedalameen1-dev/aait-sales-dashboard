@@ -19,6 +19,9 @@ import {
     Bell,
     CalendarCheck2,
     CheckCircle2,
+    CircleHelp,
+    Hourglass,
+    PhoneMissed,
     Clock,
     ChevronLeft,
     ChevronRight,
@@ -73,7 +76,7 @@ import {
     toEnglishDigits
 } from './utils.js';
 import { APP_TIME_ZONE, getEngineerColor, getEngineerTheme, getEngineerProfile } from './config.js';
-import { chooseMeetingGridLayout, getMeetingLayoutMode } from './meeting-layout.js';
+import { chooseMeetingGridLayout, getMeetingLayoutMode, getConfirmationBadge } from './meeting-layout.js';
 
 // ========================================
 // 🌐 State & Constants
@@ -102,7 +105,7 @@ let meetingDetailsDialog = null;
 function getLayoutPreviewMeetings() {
     if (!import.meta.env.DEV) return null;
     const count = Number(new URLSearchParams(window.location.search).get('layoutPreview'));
-    if (![9, 20, 35, 50].includes(count)) return null;
+    if (![9, 12, 20, 25, 35, 50].includes(count)) return null;
 
     const clients = ['البلدية الشرقية', 'عبد العزيز للتطبيقات', 'أسامة غرم الله', 'شركة المدى', 'مركز المعرفة', 'مجموعة النور', 'نقل وتركي', 'مؤسسة البناء', 'مبيعات الخليج', 'أكاديمية المستقبل'];
     const projects = ['تطوير النظام', 'تحسين تجربة العميل', 'أتمتة إجراءات العمل', 'تطبيق إدارة الطلبات', 'تحديث المنصة الرقمية', 'ربط أنظمة التشغيل', 'لوحة متابعة الأداء', 'تجهيز عرض الخدمات'];
@@ -121,6 +124,7 @@ function getLayoutPreviewMeetings() {
             team: teams[index % teams.length],
             via: index % 4 === 0 ? 'حضوري' : 'عن بعد',
             status: index % 11 === 0 ? 'تم' : index % 17 === 0 ? 'ملغي' : '',
+            confirmation: ['مؤكد', 'بانتظار التأكيد', 'غير مؤكد', 'لم يرد', ''][index % 5],
             ticketUrl: `https://e.aait.sa/web#id=${837500 + index}&model=crm.lead&view_type=form`,
             meetUrl: index % 4 === 0 ? '' : `https://meet.google.com/aaa-bbbb-${String(index + 1).padStart(3, '0')}`,
             clientStatus: index % 3 === 0 ? 'مهتم' : 'قيد المتابعة'
@@ -136,6 +140,9 @@ function refreshIcons(root = document) {
             Bell,
             CalendarCheck2,
             CheckCircle2,
+            CircleHelp,
+            Hourglass,
+            PhoneMissed,
             Clock,
             ChevronLeft,
             ChevronRight,
@@ -364,6 +371,7 @@ function openMeetingDetails(meeting) {
                 <div><dt>الوقت</dt><dd data-meeting-field="time"></dd></div>
                 <div><dt>الطريقة</dt><dd data-meeting-field="via"></dd></div>
                 <div><dt>الحالة</dt><dd data-meeting-field="status"></dd></div>
+                <div><dt>تأكيد الاجتماع</dt><dd data-meeting-field="confirmation"></dd></div>
                 <div><dt>حالة العميل</dt><dd data-meeting-field="clientStatus"></dd></div>
               </dl>
               <div class="meeting-details-actions"></div>
@@ -381,6 +389,10 @@ function openMeetingDetails(meeting) {
     meetingDetailsDialog.querySelector('[data-meeting-field="time"]').textContent = formatTime12h(meeting.time);
     meetingDetailsDialog.querySelector('[data-meeting-field="via"]').textContent = meeting.via || 'غير محدد';
     meetingDetailsDialog.querySelector('[data-meeting-field="status"]').textContent = meeting.status || 'قادم';
+    const confirmationField = meetingDetailsDialog.querySelector('[data-meeting-field="confirmation"]');
+    const badge = getConfirmationBadge(meeting.confirmation, getMeetingTimingState(meeting));
+    confirmationField.parentElement.hidden = !badge;
+    confirmationField.textContent = badge?.label || '';
     meetingDetailsDialog.querySelector('[data-meeting-field="clientStatus"]').textContent = meeting.clientStatus || 'غير محدد';
 
     const actions = meetingDetailsDialog.querySelector('.meeting-details-actions');
@@ -401,6 +413,11 @@ function openMeetingDetails(meeting) {
     meetingDetailsDialog.showModal();
 }
 
+function cardStateKey(meeting, timing = getMeetingTimingState(meeting)) {
+    const attention = getConfirmationBadge(meeting.confirmation, timing)?.attention;
+    return `${meeting.id}:${timing.state}:${attention ? 'follow-up' : ''}`;
+}
+
 function renderUI(meetings) {
     const grid = document.getElementById('meetings-grid');
     if (!grid) {
@@ -413,7 +430,7 @@ function renderUI(meetings) {
 
     // Update Stats (Arabic Grammar)
     const meetingStates = todayMeetings.map(meeting => ({ meeting, timing: getMeetingTimingState(meeting) }));
-    lastTimingStateSnapshot = meetingStates.map(item => `${item.meeting.id}:${item.timing.state}`).join('|');
+    lastTimingStateSnapshot = meetingStates.map(item => cardStateKey(item.meeting, item.timing)).join('|');
     const runningNow = meetingStates.filter(item => item.timing.state === 'running');
     const upcoming = meetingStates.filter(item => item.timing.state === 'upcoming');
 
@@ -443,7 +460,7 @@ function renderUI(meetings) {
         meetings: sorted.map(meeting => [
             meeting.id, meeting.date, meeting.time, meeting.project, meeting.team, meeting.via,
             meeting.status, meeting.ticketUrl, meeting.meetUrl, meeting.clientStatus,
-            getMeetingTimingState(meeting).state
+            meeting.confirmation, cardStateKey(meeting)
         ])
     });
     if (gridSignature === lastGridSignature) {
@@ -464,6 +481,11 @@ function renderUI(meetings) {
         const cancelled = isCancelled(m);
         const timing = getMeetingTimingState(m);
         const timingState = timing.state;
+        const badge = getConfirmationBadge(m.confirmation, timing);
+        const confirmationMarkup = badge ? `
+            <div class="mc-confirmation tone-${badge.tone}${badge.attention ? ' needs-follow-up' : ''}" title="تأكيد الاجتماع: ${badge.label}">
+                <i data-lucide="${badge.icon}" aria-hidden="true"></i><span>${badge.label}</span>
+            </div>` : '';
         const gradient = getDeveloperGradient(m.team);
         const engineerTheme = getEngineerTheme(m.team);
         const { client, projectDesc, ticketNum } = getMeetingDisplay(m);
@@ -524,7 +546,7 @@ function renderUI(meetings) {
                  ${timingState === 'running' ? 'current' : ''} ${timingState === 'overdue' ? 'overdue' : ''}
                  ${engineerTheme !== 'default' ? `theme-${engineerTheme}` : ''}"
                  style="background: ${gradient}" data-meeting-id="${escapeHTML(String(m.id))}"
-                 ${isUltraLayout ? `role="button" tabindex="0" aria-haspopup="dialog" aria-label="عرض تفاصيل الاجتماع: ${safeDisplayText(ultraTitle)}"` : 'tabindex="-1"'}>
+                 ${isUltraLayout ? `role="button" tabindex="0" aria-haspopup="dialog" aria-label="عرض تفاصيل الاجتماع: ${safeDisplayText(ultraTitle)}${badge ? '، ' + badge.label : ''}"` : 'tabindex="-1"'}>
               <div class="card-bg-pattern"></div>
               <header class="mc-header">
               ${outcomeMeta
@@ -542,6 +564,7 @@ function renderUI(meetings) {
 
               <div class="card-content">
                 <div class="mc-details">
+                  ${confirmationMarkup}
                   ${isUltraLayout ? `<div class="mc-ultra-title" title="${safeDisplayText(ultraTitle)}">${safeDisplayText(ultraTitle)}</div>` : ''}
                   <div class="mc-client" title="${safeDisplayText(client)}">${safeDisplayText(client)}</div>
                   <div class="mc-engineer" title="مع ${safeDisplayText(engineerLabel)}"><span class="mc-engineer-prefix">مع </span><span class="mc-engineer-name">${safeDisplayText(engineerLabel)}</span></div>
@@ -581,7 +604,7 @@ function updateLiveMeetingState() {
     const today = formatTodayDate();
     const snapshot = activeMeetings
         .filter(meeting => meeting.date === today)
-        .map(meeting => `${meeting.id}:${getMeetingTimingState(meeting).state}`)
+        .map(meeting => cardStateKey(meeting))
         .join('|');
 
     if (snapshot !== lastTimingStateSnapshot) {
