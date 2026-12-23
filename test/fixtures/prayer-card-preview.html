@@ -7,13 +7,13 @@
         <nav aria-label="حالات البطاقة">
             <button data-at="14:45:00">قبل الأذان</button><button data-at="14:52:00">دخول الوقت</button>
             <button data-at="14:54:00">انتظار الإقامة</button><button data-at="15:07:00">وقت الإقامة</button>
-            <button data-at="15:08:00">بعد الإقامة</button><button id="without-iqama">بدون جدول إقامة</button>
+            <button data-at="15:08:00">بعد الإقامة</button><button data-at="21:00:00">فجر الغد</button><button id="without-iqama">بدون جدول إقامة</button>
         </nav>
         <aside class="sidebar" id="preview-card"></aside>
         <output id="qa-result" aria-live="polite"></output>
     </div>
     <script type="module">
-        import '/src/style.css'; import '/src/sidebar.css';
+        import '/src/style.css'; import '/src/sidebar.css'; import '/src/meeting-cards.css';
         import '@fontsource/ibm-plex-sans-arabic/400.css'; import '@fontsource/ibm-plex-sans-arabic/700.css';
         import { createPrayerCard } from '/src/prayer-card.js';
         import { createPrayerAlerts } from '/src/prayer-alerts.js';

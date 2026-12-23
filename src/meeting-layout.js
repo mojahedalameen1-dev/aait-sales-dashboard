@@ -1,3 +1,19 @@
+const confirmations = new Map([
+    ['مؤكد', { tone: 'confirmed', icon: 'check-circle-2', label: 'مؤكد' }],
+    ['بانتظار التأكيد', { tone: 'pending', icon: 'hourglass', label: 'بانتظار التأكيد' }],
+    ['لم يرد', { tone: 'unanswered', icon: 'phone-missed', label: 'لم يرد' }],
+    ['غير مؤكد', { tone: 'unconfirmed', icon: 'alert-circle', label: 'غير مؤكد' }]
+]);
+
+export function getConfirmationBadge(value, timing) {
+    if (!['upcoming', 'running'].includes(timing.state)) return null;
+    const key = String(value || '').trim().replace(/\s+/g, ' ').replace('التاكيد', 'التأكيد');
+    const badge = confirmations.get(key) || { tone: 'unknown', icon: 'circle-help', label: 'غير محدد' };
+    const attention = ['unanswered', 'unconfirmed'].includes(badge.tone)
+        && timing.state === 'upcoming' && timing.minutesUntil > 0 && timing.minutesUntil <= 15;
+    return { ...badge, attention };
+}
+
 const LAYOUT_PROFILES = {
     normal: { gap: 16, minCardWidth: 236, minCardHeight: 170, targetAspect: 1.45 },
     compact: { gap: 9, minCardWidth: 194, minCardHeight: 100, targetAspect: 1.65 },
