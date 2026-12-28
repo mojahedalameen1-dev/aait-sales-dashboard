@@ -339,7 +339,7 @@
     border-radius: 11px;
     cursor: pointer;
 }
-#meetings-grid.layout-ultra .meeting-card::after { opacity: .025 !important; }
+#meetings-grid.layout-ultra .mc-art { opacity: calc(var(--id-art-opacity) * .5); }
 #meetings-grid.layout-ultra .card-bg-pattern { display: none; }
 #meetings-grid.layout-ultra .mc-header { position: absolute; inset: 3px 4px auto; min-height: 11px; height: 11px; pointer-events: none; }
 #meetings-grid.layout-ultra .meeting-card .mc-status {
@@ -588,7 +588,6 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-    .meeting-card::after,
     .meeting-card .mc-quick-join,
     .mc-progress span { animation: none !important; transition: none !important; }
 }
@@ -601,9 +600,6 @@
     transform: none;
     animation: none;
 }
-/* Flags fill the card; a scaled-down flag reads as a stray rectangle. */
-#meetings-grid .meeting-card:is(.theme-ashraf, .theme-hossam)::after { transform: none; }
-
 /* Finished meetings step back: neutral card, one coloured edge for the outcome. */
 #meetings-grid .meeting-card:is(.completed, .cancelled) {
     --outcome: #94a3b8;
@@ -619,7 +615,6 @@
 #meetings-grid .meeting-card:is(.completed, .cancelled) :is(.mc-client, .mc-time, .mc-engineer) { color: #e6ecf1; opacity: 1; text-shadow: none; }
 #meetings-grid .meeting-card:is(.completed, .cancelled) :is(.mc-project-desc, .mc-ticket-pill, .mc-type-badge) { color: #c3ced7; }
 #meetings-grid .meeting-card:is(.completed, .cancelled) .mc-type-badge { border-color: rgba(255,255,255,.28); background: rgba(4,14,25,.26); }
-#meetings-grid .meeting-card:is(.completed, .cancelled)::after,
 #meetings-grid .meeting-card:is(.completed, .cancelled) .mc-progress { display: none; }
 #meetings-grid.layout-ultra .meeting-card.cancelled .mc-status {
     width: auto;

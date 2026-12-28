@@ -5,6 +5,7 @@ import '@fontsource/ibm-plex-sans-arabic/700.css';
 import './style.css';
 import './sidebar.css';
 import './meeting-cards.css';
+import './engineer-identity.css';
 import './call-announcement.css';
 import { createPrayerCard, populatePrayerCities } from './prayer-card.js';
 import { createPrayerAlerts } from './prayer-alerts.js';
@@ -105,7 +106,10 @@ let meetingDetailsDialog = null;
 
 function getLayoutPreviewMeetings() {
     if (!import.meta.env.DEV) return null;
-    const count = Number(new URLSearchParams(window.location.search).get('layoutPreview'));
+    const params = new URLSearchParams(window.location.search);
+    const count = Number(params.get('layoutPreview'));
+    // layoutStart=20 previews upcoming cards when checking the design late in the day.
+    const startHour = Math.min(23, Math.max(0, Number(params.get('layoutStart') ?? 8) || 0));
     if (![9, 12, 20, 25, 35, 50].includes(count)) return null;
 
     const clients = ['البلدية الشرقية', 'عبد العزيز للتطبيقات', 'أسامة غرم الله', 'شركة المدى', 'مركز المعرفة', 'مجموعة النور', 'نقل وتركي', 'مؤسسة البناء', 'مبيعات الخليج', 'أكاديمية المستقبل'];
@@ -115,7 +119,7 @@ function getLayoutPreviewMeetings() {
 
     return Array.from({ length: count }, (_, index) => {
         const ticket = `AA${837500 + index}`;
-        const hour = 8 + Math.floor(index * 10 / Math.max(1, count - 1));
+        const hour = startHour + Math.floor(index * Math.min(10, 23 - startHour) / Math.max(1, count - 1));
         const minute = index % 2 ? '30' : '00';
         return {
             id: `layout-preview-${index + 1}`,
@@ -178,6 +182,14 @@ const safeDisplayText = value => escapeHTML(toEnglishDigits(value));
 function getDeveloperGradient(team) {
     const color = getEngineerColor(team);
     return `linear-gradient(135deg, ${color}, color-mix(in srgb, ${color} 68%, #08111f))`;
+}
+
+/** Club crest or national flag shown beside the engineer's name. */
+function renderEmblems(team) {
+    const emblems = getEngineerProfile(team)?.emblems || [];
+    return emblems.length
+        ? `<span class="id-emblems" aria-hidden="true">${emblems.map(name => `<span class="id-emblem is-${name}"></span>`).join('')}</span>`
+        : '';
 }
 
 function getMeetingProgress(timing) {
@@ -490,8 +502,8 @@ function renderUI(meetings) {
             <div class="mc-confirmation tone-${badge.tone}${badge.attention ? ' needs-follow-up' : ''}" title="تأكيد الاجتماع: ${badge.label}">
                 <i data-lucide="${badge.icon}" aria-hidden="true"></i><span>${badge.label}</span>
             </div>` : '';
-        const gradient = getDeveloperGradient(m.team);
         const engineerTheme = getEngineerTheme(m.team);
+        const hasIdentity = engineerTheme !== 'default';
         const { client, projectDesc, ticketNum } = getMeetingDisplay(m);
         
         const { label: meetingType, kind: meetingKind } = getMeetingType(m.via);
@@ -545,10 +557,10 @@ function renderUI(meetings) {
         return `
             <article class="meeting-card ${done ? 'completed' : ''} ${cancelled ? 'cancelled' : ''} ${isUltraLayout ? 'is-ultra-card' : ''}
                  ${timingState === 'running' ? 'current' : ''} ${timingState === 'overdue' ? 'overdue' : ''} ${startsSoon ? 'starts-soon' : ''}
-                 ${engineerTheme !== 'default' ? `theme-${engineerTheme}` : ''}"
-                 style="background: ${gradient}" data-meeting-id="${escapeHTML(String(m.id))}"
+                 ${hasIdentity ? `theme-${engineerTheme}` : ''}"
+                 ${hasIdentity ? '' : `style="background: ${getDeveloperGradient(m.team)}"`} data-meeting-id="${escapeHTML(String(m.id))}"
                  ${isUltraLayout ? `role="button" tabindex="0" aria-haspopup="dialog" aria-label="عرض تفاصيل الاجتماع: ${safeDisplayText(ultraTitle)}${badge ? '، ' + badge.label : ''}"` : 'tabindex="-1"'}>
-              <div class="card-bg-pattern"></div>
+              <div class="${hasIdentity ? 'mc-art' : 'card-bg-pattern'}" aria-hidden="true"></div>
               <header class="mc-header">
               ${outcomeMeta
                 ? `<div class="mc-outcome-badge ${outcomeMeta.className}" title="${safeDisplayText(outcomeMeta.ariaLabel)}" aria-label="${safeDisplayText(outcomeMeta.ariaLabel)}"><span class="mc-outcome-symbol" aria-hidden="true">${outcomeMeta.symbol}</span><span>${safeDisplayText(outcomeMeta.label)}</span></div>`
@@ -570,7 +582,7 @@ function renderUI(meetings) {
                   ${isUltraLayout ? confirmationMarkup : ''}
                   ${isUltraLayout ? `<div class="mc-ultra-title" dir="auto" title="${safeDisplayText(ultraTitle)}">${safeDisplayText(ultraTitle)}</div>` : ''}
                   <div class="mc-client" dir="auto" title="${safeDisplayText(client)}">${safeDisplayText(client)}</div>
-                  <div class="mc-engineer" title="مع ${safeDisplayText(engineerLabel)}"><span class="mc-engineer-prefix">مع </span><span class="mc-engineer-name">${safeDisplayText(engineerLabel)}</span></div>
+                  <div class="mc-engineer" title="مع ${safeDisplayText(engineerLabel)}">${renderEmblems(m.team)}<span class="mc-engineer-prefix">مع </span><span class="mc-engineer-name">${safeDisplayText(engineerLabel)}</span></div>
                   ${projectDesc ? `<div class="mc-project-desc" dir="auto" title="${safeDisplayText(projectDesc)}">${safeDisplayText(projectDesc)}</div>` : ''}
                   <div class="mc-meta">
                     ${meetingType ? `<div class="mc-type-badge type-${meetingKind}" title="${safeDisplayText(meetingType)}">${safeDisplayText(meetingType)}</div>` : ''}
@@ -678,6 +690,15 @@ function updateCountdown(meeting) {
     if (!timer || !label || !countdownContainer) return;
     timer.hidden = !meeting;
     if (details) details.hidden = !meeting;
+
+    const theme = meeting ? getEngineerTheme(meeting.team) : 'default';
+    if (countdownContainer.dataset.theme !== theme) {
+        countdownContainer.classList.remove(`theme-${countdownContainer.dataset.theme}`);
+        countdownContainer.dataset.theme = theme;
+        if (theme !== 'default') countdownContainer.classList.add(`theme-${theme}`);
+        const emblems = document.getElementById('countdown-emblems');
+        if (emblems) emblems.innerHTML = meeting ? renderEmblems(meeting.team) : '';
+    }
 
     if (!meeting) {
         label.textContent = !activeSyncResult ? 'جاري تحميل الاجتماعات' : activeMeetings.some(item => item.date === formatTodayDate())

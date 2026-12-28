@@ -304,7 +304,7 @@
     .sidebar .countdown-label { margin: 0; font-size: calc(var(--s) * .95); line-height: 1.4; }
     .sidebar #countdown-timer { font-size: calc(var(--s) * 3); line-height: 1.12; }
     .sidebar #countdown-client { font-size: calc(var(--s) * 1.15); }
-    .sidebar #countdown-engineer { font-size: var(--s); }
+    .sidebar .countdown-owner, .sidebar #countdown-engineer { font-size: var(--s); }
 
     .sidebar .voice-reminder-status { font-size: calc(var(--s) * .85); line-height: 1.4; }
     .sidebar .voice-reminder-status svg { width: 1.1em; height: 1.1em; flex: none; }

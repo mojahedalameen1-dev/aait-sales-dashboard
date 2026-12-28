@@ -8,6 +8,7 @@ export const ENGINEERS = [
         aliases: ['مجاهد', 'mojahed'],
         theme: 'mojahed',
         color: '#2962FF',
+        emblems: ['hilal'],
         audioPrefix: 'm'
     },
     {
@@ -16,6 +17,7 @@ export const ENGINEERS = [
         aliases: ['أشرف', 'اشرف', 'ashraf'],
         theme: 'ashraf',
         color: '#00C853',
+        emblems: ['sudan'],
         audioPrefix: 'a'
     },
     {
@@ -24,6 +26,7 @@ export const ENGINEERS = [
         aliases: ['شادي', 'shady'],
         theme: 'shady',
         color: '#C6242C',
+        emblems: ['ahly', 'egypt'],
         audioPrefix: 's'
     },
     {
@@ -31,7 +34,8 @@ export const ENGINEERS = [
         label: 'م.حسام',
         aliases: ['حسام', 'hossam', 'hussam'],
         theme: 'hossam',
-        color: '#FF6D00',
+        color: '#D9A21B',
+        emblems: ['egypt'],
         meetingReminderAudioEnabled: false,
         audioPrefix: null
     }
