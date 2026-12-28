@@ -87,7 +87,7 @@
 }
 /* Egypt: the flag hangs down the far edge and the text keeps to the black beside it. */
 .meeting-card.theme-hossam { --flag-w: 30cqw; }
-#meetings-grid.layout-compact .theme-hossam { --flag-w: 24cqw; }
+#meetings-grid.layout-compact .theme-hossam { --flag-w: 20cqw; }
 #meetings-grid .meeting-card.theme-hossam { border-color: rgba(255,255,255,.35); background: var(--id-ground); }
 .meeting-card.theme-hossam::before { display: none; }
 .meeting-card.theme-hossam .mc-art {
@@ -107,8 +107,6 @@
 #meetings-grid:not(.layout-ultra) .theme-hossam .mc-details { padding-left: calc(var(--flag-w) - var(--pad) + 1.5cqw); }
 #meetings-grid:not(.layout-ultra) .theme-hossam .id-emblems { display: none; } /* the card already flies it */
 #meetings-grid.layout-compact .theme-hossam .mc-details { column-gap: calc(var(--fs) * .25); }
-#meetings-grid.layout-compact .theme-hossam .mc-meta { gap: calc(var(--fs) * .2); }
-#meetings-grid.layout-compact .theme-hossam .mc-meta > * { padding-inline: calc(var(--fs) * .4); font-size: calc(var(--fs) * .72); }
 @container (min-height: 170px) {
     #meetings-grid.layout-compact .theme-hossam .mc-project-desc { -webkit-line-clamp: 2; }
 }
@@ -167,10 +165,10 @@
 .meeting-card:is(.completed, .cancelled) .id-emblems { opacity: .85; }
 
 #meetings-grid .meeting-card:is(.completed, .cancelled).theme-ashraf {
-    --flag-top: #571923;
+    --flag-top: #444c55;
     --flag-mid: #333c45;
     --flag-end: #12171b;
-    --flag-hoist: #1c4a31;
+    --flag-hoist: #4b555f;
     border-color: rgba(226,232,240,.2);
     border-inline-start-color: var(--outcome);
     background: var(--flag-mid) !important;
@@ -182,7 +180,7 @@
     border-inline-start-color: var(--outcome);
     background: #232a32 !important;
 }
-.meeting-card.theme-hossam:is(.completed, .cancelled) .mc-art { opacity: .42; }
+.meeting-card.theme-hossam:is(.completed, .cancelled) .mc-art { opacity: .34; filter: grayscale(1); }
 
 /* The next-meeting panel wears the colours of whoever is up next. */
 .sidebar .next-meeting-countdown { position: relative; isolation: isolate; overflow: hidden; }
@@ -211,4 +209,21 @@
 @container (max-width: 250px) {
     #meetings-grid.layout-compact .mc-engineer { gap: .2em; }
     #meetings-grid.layout-compact .id-emblems { font-size: .72em; }
+}
+
+/* Finished cards give up their colour, so red and green only ever mean the outcome. */
+#meetings-grid .meeting-card.theme-shady:is(.completed, .cancelled) { --id-tint: #3a3338; }
+.meeting-card:is(.completed, .cancelled) .mc-art { filter: grayscale(.85); }
+
+/* The meeting the countdown is about. A running one keeps its own rose ring. */
+#meetings-grid .meeting-card.is-next:not(.current) {
+    border: 4px solid #ffc53d;
+    box-shadow: 0 0 0 3px rgba(255,197,61,.55), 0 0 26px rgba(255,197,61,.6);
+}
+
+
+/* Only the narrowest cards shrink Hossam's chips; the TV keeps them full size. */
+@container (max-width: 265px) {
+    #meetings-grid.layout-compact .theme-hossam .mc-meta { gap: calc(var(--fs) * .2); }
+    #meetings-grid.layout-compact .theme-hossam .mc-meta > * { padding-inline: calc(var(--fs) * .3); font-size: calc(var(--fs) * .65); }
 }

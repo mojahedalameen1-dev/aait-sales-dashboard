@@ -740,6 +740,7 @@ function updateDynamicState() {
     updateCardTimes();
     if (!activeMeetings || !activeMeetings.length) {
         updateCountdown(null);
+        markNextCard(null);
         return;
     }
 
@@ -767,6 +768,14 @@ function updateDynamicState() {
     document.documentElement.style.setProperty('--aurora-color', `${auroraColor}22`);
 
     updateCountdown(current);
+    markNextCard(current);
+}
+
+/** Ring the card the countdown is about, so it stands out from across the room. */
+function markNextCard(meeting) {
+    for (const card of document.querySelectorAll('#meetings-grid .meeting-card')) {
+        card.classList.toggle('is-next', Boolean(meeting) && card.dataset.meetingId === String(meeting.id));
+    }
 }
 
 function formatDuration(seconds) {
