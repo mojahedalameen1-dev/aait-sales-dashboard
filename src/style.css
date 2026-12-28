@@ -485,7 +485,7 @@ body {
     position: absolute;
     inset: 0;
     background-image: url('/sudan_logo.png');
-    background-size: contain;
+    background-size: cover;
     background-position: center;
     background-repeat: no-repeat;
     opacity: 0.15;
@@ -496,7 +496,7 @@ body {
 
 /* --- Engineer Mojahed Al Hilal Theme --- */
 .meeting-card.theme-mojahed {
-    background: linear-gradient(135deg, #afc2ff, rgb(85, 123, 228)) !important;
+    background: linear-gradient(135deg, #3565e0, #1e3fa8) !important;
     position: relative;
     overflow: hidden;
 }
@@ -516,7 +516,7 @@ body {
 
 /* --- Engineer Hossam Egypt Theme --- */
 .meeting-card.theme-hossam {
-    background: linear-gradient(135deg, #FF6D00, #E65100) !important;
+    background: linear-gradient(135deg, #c94a0a, #98330a) !important;
     position: relative;
     overflow: hidden;
 }
@@ -525,7 +525,7 @@ body {
     position: absolute;
     inset: 0;
     background-image: url('/egypt_logo.png');
-    background-size: contain;
+    background-size: cover;
     background-position: center;
     background-repeat: no-repeat;
     opacity: 0.15;

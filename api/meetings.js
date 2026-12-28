@@ -1,6 +1,8 @@
 import { DEFAULT_PUBLISH_KEY, PREVIOUS_PUBLISH_KEY, DECEMBER_2026_GID } from '../src/meeting-source.js';
 const TIME_ZONE = 'Asia/Riyadh';
-const UPSTREAM_TIMEOUT_MS = 2200;
+// Published sheets regularly take 2–2.5s. Two attempts for the index and two for the
+// CSV must still finish inside the client's 15s limit.
+const UPSTREAM_TIMEOUT_MS = 3500;
 const UPSTREAM_ATTEMPTS = 2;
 const RETRY_DELAY_MS = 200;
 const STALE_PAYLOAD_MAX_AGE_MS = 24 * 60 * 60 * 1000;

@@ -338,6 +338,31 @@ export function normalizeDate(dateStr) {
     return '';
 }
 
+/** A bare 7:00–9:59 with no ص/م could be either half of the day. */
+function isAmbiguousHour(time) {
+    const value = normalizeDigits(time).trim();
+    return /^[7-9]:/.test(value) && !/am|pm|ص|م/i.test(value);
+}
+
+/**
+ * The sheet is kept in chronological order, so an ambiguous time that opens the
+ * day ahead of an earlier-than-evening row is a morning meeting. Anything else
+ * keeps the evening convention.
+ */
+function resolveMorningMeetings(meetings, ambiguous) {
+    const byDate = Map.groupBy ? Map.groupBy(meetings, meeting => meeting.date) : meetings.reduce(
+        (groups, meeting) => groups.set(meeting.date, [...(groups.get(meeting.date) || []), meeting]), new Map());
+    for (const day of byDate.values()) {
+        for (let index = day.length - 2; index >= 0; index--) {
+            const meeting = day[index];
+            if (!ambiguous.has(meeting)) continue;
+            const morning = `0${Number(meeting.time.slice(0, 2)) - 12}${meeting.time.slice(2)}`;
+            const opensDay = day.slice(0, index).every(previous => ambiguous.has(previous) || previous.time <= morning);
+            if (opensDay && day[index + 1].time < meeting.time) meeting.time = morning;
+        }
+    }
+}
+
 /**
  * Map parsed CSV rows to Meeting objects
  */
@@ -351,7 +376,7 @@ export function mapRowsToMeetings(rows) {
     const legacyLinks = columns.ticket == null && columns.meet == null && columns.confirmation == null;
 
     const meetings = [];
-
+    const ambiguous = new Set();
 
     for (const row of filledRows) {
         const cell = index => String(row[index] ?? '').trim();
@@ -378,15 +403,8 @@ export function mapRowsToMeetings(rows) {
 
         const ticketUrl = cell(columns.ticket ?? (legacyLinks ? timeIndex + 3 : undefined));
         const meetUrl = cell(columns.meet ?? (legacyLinks ? timeIndex + 4 : undefined));
-        const identitySource = ticketUrl
-            ? [ticketUrl, date, normalizedTime, meetUrl].join('|')
-            : meetUrl
-                ? [meetUrl, date, normalizedTime].join('|')
-                : [date, normalizedTime, project, team].join('|');
-        const stableId = createStableMeetingId(identitySource);
-
-        meetings.push({
-            id: stableId,
+        const meeting = {
+            id: '',
             date,
             project: project,
             team: team,
@@ -397,7 +415,19 @@ export function mapRowsToMeetings(rows) {
             ticketUrl,
             meetUrl,
             clientStatus: cell(columns.client ?? (legacyLinks ? timeIndex + 5 : undefined))
-        });
+        };
+        if (isAmbiguousHour(time)) ambiguous.add(meeting);
+        meetings.push(meeting);
+    }
+
+    resolveMorningMeetings(meetings, ambiguous);
+    for (const meeting of meetings) {
+        const { ticketUrl, meetUrl, date, time, project, team } = meeting;
+        meeting.id = createStableMeetingId((ticketUrl
+            ? [ticketUrl, date, time, meetUrl]
+            : meetUrl
+                ? [meetUrl, date, time]
+                : [date, time, project, team]).join('|'));
     }
 
     return meetings;
@@ -543,7 +573,13 @@ export async function fetchMeetings() {
  */
 
 let syncTimeoutId = null;
-let consecutive400Errors = 0;
+let consecutiveFailures = 0;
+const RETRY_DELAYS_MS = [15000, 30000, 60000, 120000];
+
+/** Retry sooner than a normal poll after a blip, then back off if the source stays down. */
+export function getRetryDelay(failures) {
+    return RETRY_DELAYS_MS[Math.min(Math.max(1, failures), RETRY_DELAYS_MS.length) - 1];
+}
 const reversionTracker = new Map(); // meetingId -> [timestamps]
 
 /**
@@ -591,19 +627,13 @@ export function startAutoSync(callback) {
             const result = await fetchMeetings();
 
             if (result.error) {
-                consecutive400Errors++;
                 callback(result);
                 isPolling = false;
-                const backoffDelay = consecutive400Errors === 1
-                    ? Math.max(defaultIntervalMs, 60000)
-                    : consecutive400Errors === 2
-                        ? Math.max(defaultIntervalMs, 120000)
-                        : Math.max(defaultIntervalMs, 300000);
-                scheduleNext(backoffDelay);
+                scheduleNext(getRetryDelay(++consecutiveFailures));
                 return;
             }
 
-            consecutive400Errors = 0;
+            consecutiveFailures = 0;
 
             if (thisRequestTime !== latestRequestTime) {
                 isPolling = false;
@@ -687,21 +717,7 @@ export function startAutoSync(callback) {
         } catch (err) {
             console.error('[Sync] Poll error:', err);
             isPolling = false;
-
-            // 🪜 BACKOFF STRATEGY for 400 Errors (Rate Limiting)
-            if (err.message.includes('400')) {
-                consecutive400Errors++;
-                let backoffDelay = defaultIntervalMs;
-                
-                if (consecutive400Errors === 1) backoffDelay = 60000;        // 1 minute
-                else if (consecutive400Errors === 2) backoffDelay = 120000;  // 2 minutes
-                else if (consecutive400Errors >= 3) backoffDelay = 300000;   // 5 minutes (Max)
-
-                console.warn(`[Sync] Rate limited (400). Backing off for ${backoffDelay / 1000}s...`);
-                scheduleNext(backoffDelay);
-            } else {
-                scheduleNext(defaultIntervalMs);
-            }
+            scheduleNext(getRetryDelay(++consecutiveFailures));
         }
     };
 
@@ -732,30 +748,6 @@ export function formatTime12h(time24) {
     } catch (e) {
         return time24;
     }
-}
-
-export function groupByDate(meetings) {
-    const today = formatTodayDate();
-    const groups = new Map();
-
-    // Get unique dates
-    const dates = [...new Set(meetings.map(m => m.date))];
-
-    // Sort: Today first, then descending by date
-    dates.sort((a, b) => {
-        if (a === today) return -1;
-        if (b === today) return 1;
-        return b.localeCompare(a);
-    });
-
-    for (const date of dates) {
-        // Filter meetings for this date, keeping their original relative order (spreadsheet order)
-        const dateMeetings = meetings.filter(m => m.date === date);
-        if (dateMeetings.length > 0) {
-            groups.set(date, dateMeetings);
-        }
-    }
-    return groups;
 }
 
 export function formatTodayDate(date = new Date()) {
@@ -841,70 +833,4 @@ export function isCancelled(meeting) {
     if (!meeting || !meeting.status) return false;
     const s = normalizeMeetingStatus(meeting.status);
     return /^(ملغي|ملغى|ملغاة|لم يتم|لم تتم|موجل|موجلة|تاجيل|تم التاجيل|تم الالغاء|ملغي\s*\/\s*تعديل|موجل\s*\/\s*تعديل|cancelled?|postponed?)$/.test(s);
-}
-
-
-// NOTE: getStatusIcon is not currently used in main.js rendering.
-// Kept for potential future status badge feature.
-export function getStatusIcon(via, status, hasMeetUrl = false) {
-    // 1. Force Video if there's a meeting link
-    if (hasMeetUrl) return 'video';
-
-    const v = (via || '').toLowerCase();
-    const s = (status || '').toLowerCase();
-
-    // 2. Check Via for Remote/Video keywords (High Priority)
-    if (v.includes('بعد') || v.includes('remote') || v.includes('zoom') || v.includes('meet')) return 'video';
-
-    // 3. Check for External/Car (Medium Priority)
-    if (s.includes('خارجي') || v.includes('خارجي') || s.includes('سيارة') || v.includes('سيارة')) return 'car';
-
-    // 4. Check for Office/Building
-    if (v.includes('حضوري') || v.includes('مكتب') || v.includes('office')) return 'building-2';
-    if (s.includes('حضوري')) return 'building-2';
-
-    return 'calendar'; // Generic calendar default
-}
-
-export { getLastSyncTime };
-
-// ========================================
-// 🎯 Demo Data
-// ========================================
-
-function getDemoMeetings() {
-    const today = formatTodayDate();
-    const now = new Date();
-
-    const makeFutureTime = (offsetMinutes) => {
-        const d = new Date(now.getTime() + offsetMinutes * 60000);
-        return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
-    };
-
-    return [
-        {
-            id: 'm-demo-1',
-            date: today,
-            project: 'تجربة النظام (Demo)',
-            team: 'فريق المبيعات',
-            time: makeFutureTime(10), // 10 mins from now
-            via: 'عن بعد',
-            status: 'خارجي',
-            ticketUrl: '#',
-            meetUrl: '#',
-            clientStatus: 'نشط'
-        },
-        {
-            id: 'm-demo-2',
-            date: today,
-            project: 'اجتماع المراجعة الأسبوعي',
-            team: 'الإدارة',
-            time: makeFutureTime(45),
-            via: 'حضوري',
-            status: 'حضوري',
-            ticketUrl: '#',
-            meetUrl: '#',
-            clientStatus: ''
-        }
-    ];
 }

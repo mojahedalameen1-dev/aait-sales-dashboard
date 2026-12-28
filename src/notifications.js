@@ -4,7 +4,8 @@
  */
 
 import { getSettings, isDone, isCancelled } from './data.js';
-import { getEngineerAudioPrefix, getEngineerProfile } from './config.js';
+import { getEngineerAudioPrefix, getEngineerLabel, getEngineerProfile } from './config.js';
+import { getMeetingDisplay, getRelativeMeetingLabel } from './meeting-display.js';
 import { createIcons, AlertCircle, AlertTriangle, Bell, Info } from 'lucide';
 import { ALERT_CATCHUP_MS, MEETING_REMINDER_MINUTES, shouldTriggerAlert } from './alert-timing.js';
 import { AUDIO_STATE, createAudioDelivery } from './audio-delivery.js';
@@ -132,6 +133,7 @@ export function showToast({ title, message, level = 'info', icon = '🔔' }) {
 const triggeredNotifications = new Set();
 const attemptedNotifications = new Set();
 const pendingNotifications = new Set();
+const shownReminders = new Set();
 let lastNotifiedDate = null;
 
 function reloadDelivered(date) {
@@ -156,6 +158,7 @@ function updateNotificationDate(date) {
     triggeredNotifications.clear();
     attemptedNotifications.clear();
     pendingNotifications.clear();
+    shownReminders.clear();
     reloadDelivered(date);
 }
 
@@ -180,6 +183,22 @@ function isMeetingReminderRelevant(meeting, group, date, minutesType) {
         && getMeetingAudioGroup(current, date, minutesType)?.id === group.id;
 }
 
+/** On-screen reminders must not depend on the browser allowing sound or on audio ownership. */
+export function showDueReminders(meetings, todayDate, now = Date.now()) {
+    updateNotificationDate(todayDate);
+    for (const meeting of meetings) {
+        if (meeting.date !== todayDate || !meeting.time || isDone(meeting) || isCancelled(meeting)) continue;
+        for (const minutesType of MEETING_REMINDER_MINUTES) {
+            const group = getMeetingAudioGroup(meeting, todayDate, minutesType);
+            if (!group || !shouldTriggerAlert((group.start - now) / 1000, minutesType * 60, ALERT_CATCHUP_MS)) continue;
+            const key = meeting.id + '_' + minutesType + 'min_' + meeting.time;
+            if (shownReminders.has(key) || triggeredNotifications.has(meeting.id + '_' + minutesType + 'min')) continue;
+            shownReminders.add(key);
+            showMeetingReminder(meeting, minutesType, Math.max(0, Math.round((group.start - now) / 60000)));
+        }
+    }
+}
+
 export function checkMeetingTimers(meetings, todayDate, now = Date.now()) {
     latestMeetingsById = new Map(meetings.map(item => [item.id, item]));
     if (!getSettings().soundEnabled || !isAudioDeliveryOwner() || delivery.suspended) return;
@@ -202,8 +221,6 @@ export function checkMeetingTimers(meetings, todayDate, now = Date.now()) {
         if (items.every(item => triggeredNotifications.has(item.id + '_' + minutesType + 'min'))
             || hasCompletedAudio(group.id, repetitions)) continue;
         attemptedNotifications.add(group.id);
-        const meeting = items[0];
-        showMeetingReminder(meeting, minutesType, Math.max(0, Math.round((group.start - now) / 60000)));
         if (!group.prefix) continue;
         pendingNotifications.add(group.id);
         void delivery.enqueue('routine', {
@@ -250,7 +267,8 @@ export function getNextAudioReminder(meetings, todayDate) {
 
 function showMeetingReminder(meeting, minutesType, diff) {
 
-    const timeText = diff <= 1 ? 'سيبدأ الآن' : `بعد ${diff} دقيقة`;
+    const timeText = diff <= 1 ? 'سيبدأ الآن' : `يبدأ ${getRelativeMeetingLabel({ state: 'upcoming', minutesUntil: diff })}`;
+    const { client } = getMeetingDisplay(meeting);
     let level = 'info';
     let icon = 'bell';
 
@@ -260,8 +278,8 @@ function showMeetingReminder(meeting, minutesType, diff) {
     }
 
     showToast({
-        title: meeting.project || 'تنبيه اجتماع',
-        message: `${meeting.team || ''} — ${timeText}`,
+        title: client,
+        message: [getEngineerLabel(meeting.team), timeText].filter(Boolean).join(' — '),
         level,
         icon
     });
@@ -355,7 +373,9 @@ globalThis.window?.addEventListener?.('storage', event => {
 });
 
 function runNotificationTick() {
-    if (loop && audioOwner && !delivery.suspended) checkMeetingTimers(loop.getMeetings(), loop.getTodayDate());
+    if (!loop) return;
+    showDueReminders(loop.getMeetings(), loop.getTodayDate());
+    if (audioOwner && !delivery.suspended) checkMeetingTimers(loop.getMeetings(), loop.getTodayDate());
 }
 
 export function startNotificationLoop(getMeetings, getTodayDate, onTick) {
@@ -374,13 +394,4 @@ export function startNotificationLoop(getMeetings, getTodayDate, onTick) {
         releaseAudioLeadership();
         loop = null;
     };
-}
-
-export function requestNotificationPermission() {
-    if (!("Notification" in window)) return Promise.resolve('unsupported');
-    if (Notification.permission !== 'default') return Promise.resolve(Notification.permission);
-    return Notification.requestPermission().then(permission => {
-        console.log('🔔 Notification permission:', permission);
-        return permission;
-    });
 }
