@@ -1,8 +1,8 @@
 /* Engineer identity for the meeting cards.
    Clubs (Mojahed, Shady) wear the shirt: saturated ground, crest at the far edge.
-   Countries (Ashraf, Hossam) are the flag itself: the card's header, body and
-   footer are its three bands, so names are dark on white and the time is white
-   on black. Official colours and band order; nothing is tilted or recoloured. */
+   Ashraf's card is the Sudanese flag itself: header, body and footer are its three
+   bands. Hossam's flies the Egyptian flag at the far edge of a black card.
+   Official colours and band order; no text ever crosses the eagle. */
 .theme-mojahed { /* Al Hilal: royal blue kit stripes and a crescent sweep */
     --id-accent: #6f8dff;
     --id-tint: #13277f;
@@ -31,13 +31,11 @@
     --flag-end: #050505;
     --flag-hoist: #007229;
 }
-.theme-hossam { /* Egypt: red, white, black, golden Eagle of Saladin */
+.theme-hossam { /* Egypt: the flag with its golden Eagle of Saladin, on black */
     --id-accent: #ecbc3e;
     --id-tint: #5c0d18;
     --id-art: url('/images/identity/eagle-gold.webp');
-    --flag-top: #ce1126;
-    --flag-mid: #fff;
-    --flag-end: #050505;
+    --id-ground: linear-gradient(100deg, #1a1c20, #0a0b0d);
 }
 
 #meetings-grid .meeting-card:is(.theme-mojahed, .theme-shady) {
@@ -57,7 +55,7 @@
     mask-image: linear-gradient(90deg, #000 45%, transparent);
 }
 .theme-mojahed .mc-art { background-size: auto 96cqh; }
-.theme-shady .mc-art { background-position: left 4cqw center; background-size: auto 74cqh; -webkit-mask-image: linear-gradient(90deg, #000 30%, transparent 88%); mask-image: linear-gradient(90deg, #000 30%, transparent 88%); }
+.theme-shady .mc-art { background-position: left 4cqw center; background-size: auto min(74cqh, 54cqw); -webkit-mask-image: linear-gradient(90deg, #000 30%, transparent 88%); mask-image: linear-gradient(90deg, #000 30%, transparent 88%); }
 
 /* Flag cards. Band edges follow the header and footer heights exactly, so no
    text ever crosses from one colour to another. */
@@ -67,9 +65,9 @@
     .meeting-card { --pad: 6px; }
     #meetings-grid.layout-compact .meeting-card { --pad: 3px; }
 }
-#meetings-grid .meeting-card:is(.theme-ashraf, .theme-hossam) { border-color: rgba(255,255,255,.35); background: var(--flag-mid); }
-.meeting-card:is(.theme-ashraf, .theme-hossam)::before { display: none; }
-.meeting-card:is(.theme-ashraf, .theme-hossam) .mc-art {
+#meetings-grid .meeting-card.theme-ashraf { border-color: rgba(255,255,255,.35); background: var(--flag-mid); }
+.meeting-card.theme-ashraf::before { display: none; }
+.meeting-card.theme-ashraf .mc-art {
     --band-top: calc(var(--pad) + var(--fs) * 1.7 + 3px);
     --band-end: calc(var(--pad) + var(--fs) * 1.75 + 2px);
     width: 100%;
@@ -87,47 +85,48 @@
     background: var(--flag-hoist);
     clip-path: polygon(0 0, 100% 50%, 0 100%);
 }
-/* Egypt: three clean bands. The eagle owns a reserved corner of the white band,
-   so no name, description or chip ever runs across it. */
-.meeting-card.theme-hossam { --eagle: 19cqw; }
+/* Egypt: the flag hangs down the far edge and the text keeps to the black beside it. */
+.meeting-card.theme-hossam { --flag-w: 30cqw; }
+#meetings-grid.layout-compact .theme-hossam { --flag-w: 24cqw; }
+#meetings-grid .meeting-card.theme-hossam { border-color: rgba(255,255,255,.35); background: var(--id-ground); }
+.meeting-card.theme-hossam::before { display: none; }
+.meeting-card.theme-hossam .mc-art {
+    width: var(--flag-w);
+    opacity: 1;
+    -webkit-mask-image: none;
+    mask-image: none;
+    background: linear-gradient(180deg, #ce1126 27%, #fff 27% 73%, #000 73%);
+    clip-path: polygon(0 0, 100% 0, 86% 100%, 0 100%);
+}
 .meeting-card.theme-hossam .mc-art::after {
     content: '';
     position: absolute;
-    top: calc(var(--band-top) + 2cqh);
-    bottom: calc(var(--band-end) + 2cqh);
-    left: 3.5cqw;
-    width: var(--eagle);
+    inset: 29% 14% 29% 6%;
     background: url('/images/identity/eagle.webp') center / contain no-repeat;
 }
-#meetings-grid.layout-normal .theme-hossam .mc-details { padding-left: calc(var(--eagle) + 4cqw); }
-/* Compact: the owner and chips keep the full bottom row; the eagle stands above it. */
-#meetings-grid.layout-compact .theme-hossam .mc-details {
-    grid-template-rows: minmax(min-content, 1fr) minmax(min-content, 1fr) auto;
-    align-content: stretch;
-    padding-bottom: calc(var(--fs) * .42);
-}
-#meetings-grid.layout-compact .theme-hossam .mc-details:not(:has(.mc-project-desc)) { grid-template-rows: minmax(min-content, 1fr) auto; }
-#meetings-grid.layout-compact .theme-hossam .mc-client:has(~ .mc-project-desc) { align-self: end; }
-#meetings-grid.layout-compact .theme-hossam .mc-project-desc { align-self: start; }
-#meetings-grid.layout-compact .theme-hossam :is(.mc-client, .mc-project-desc) { padding-left: calc(var(--eagle) + 2cqw); }
-#meetings-grid.layout-compact .theme-hossam .mc-art::after { top: calc(var(--band-top) + 1cqh); bottom: calc(var(--band-end) + var(--fs) * 2.15); left: 3cqw; }
+#meetings-grid:not(.layout-ultra) .theme-hossam .mc-details { padding-left: calc(var(--flag-w) - var(--pad) + 1.5cqw); }
+#meetings-grid:not(.layout-ultra) .theme-hossam .id-emblems { display: none; } /* the card already flies it */
+#meetings-grid.layout-compact .theme-hossam .mc-details { column-gap: calc(var(--fs) * .25); }
+#meetings-grid.layout-compact .theme-hossam .mc-meta { gap: calc(var(--fs) * .2); }
+#meetings-grid.layout-compact .theme-hossam .mc-meta > * { padding-inline: calc(var(--fs) * .4); font-size: calc(var(--fs) * .72); }
 @container (min-height: 170px) {
     #meetings-grid.layout-compact .theme-hossam .mc-project-desc { -webkit-line-clamp: 2; }
 }
 
 /* Keep names clear of the hoist triangle. */
 .meeting-card.theme-ashraf:not(.completed, .cancelled) :is(.mc-client, .mc-project-desc) { padding-left: 19cqw; }
-#meetings-grid .meeting-card:is(.theme-ashraf, .theme-hossam):not(.completed, .cancelled) :is(.mc-client, .mc-project-desc, .mc-engineer, .mc-ultra-title) { color: #10181f; text-shadow: none; }
-.meeting-card:is(.theme-ashraf, .theme-hossam):not(.completed, .cancelled) .type-office { border-color: #10181f; background: #fff; color: #10181f; }
-.meeting-card:is(.theme-ashraf, .theme-hossam):not(.completed, .cancelled) .mc-ticket-pill,
-.meeting-card:is(.theme-ashraf, .theme-hossam):not(.completed, .cancelled) .type-online { background: #1a242d; }
+#meetings-grid .meeting-card.theme-ashraf:not(.completed, .cancelled) :is(.mc-client, .mc-project-desc, .mc-engineer, .mc-ultra-title) { color: #10181f; text-shadow: none; }
+.meeting-card.theme-ashraf:not(.completed, .cancelled) .type-office { border-color: #10181f; background: #fff; color: #10181f; }
+.meeting-card.theme-ashraf:not(.completed, .cancelled) .mc-ticket-pill,
+.meeting-card.theme-ashraf:not(.completed, .cancelled) .type-online { background: #1a242d; }
 
 /* 26+ meetings: ticket row, title and owner row are the bands. */
-#meetings-grid.layout-ultra .meeting-card:is(.theme-ashraf, .theme-hossam) .mc-art { --band-top: 19px; --band-end: 21px; opacity: 1; }
-#meetings-grid.layout-ultra .meeting-card:is(.theme-ashraf, .theme-hossam) .mc-engineer { color: #fff !important; }
-#meetings-grid.layout-ultra .meeting-card:is(.theme-ashraf, .theme-hossam) .mc-ultra-title { padding-left: 9cqw; }
+#meetings-grid.layout-ultra .meeting-card.theme-ashraf .mc-art { --band-top: 19px; --band-end: 21px; opacity: 1; }
+#meetings-grid.layout-ultra .meeting-card.theme-ashraf .mc-engineer { color: #fff !important; }
+#meetings-grid.layout-ultra .meeting-card.theme-ashraf .mc-ultra-title { padding-left: 9cqw; }
 #meetings-grid.layout-ultra .theme-ashraf .mc-art::after { width: 11cqw; }
-#meetings-grid.layout-ultra .theme-hossam .mc-art::after { width: 11cqw; left: 1cqw; }
+#meetings-grid.layout-ultra .meeting-card.theme-hossam { --flag-w: 17cqw; }
+#meetings-grid.layout-ultra .theme-hossam .mc-ultra-title { padding-left: 13cqw; }
 
 /* The emblem travels with the engineer's name, so ownership reads at a glance. */
 .id-emblems { display: inline-flex; flex: none; align-items: center; gap: .2em; vertical-align: middle; }
@@ -167,7 +166,7 @@
 .meeting-card:is(.completed, .cancelled) .mc-art { opacity: calc(var(--id-art-opacity) * .36); }
 .meeting-card:is(.completed, .cancelled) .id-emblems { opacity: .85; }
 
-#meetings-grid .meeting-card:is(.completed, .cancelled):is(.theme-ashraf, .theme-hossam) {
+#meetings-grid .meeting-card:is(.completed, .cancelled).theme-ashraf {
     --flag-top: #571923;
     --flag-mid: #333c45;
     --flag-end: #12171b;
@@ -176,8 +175,14 @@
     border-inline-start-color: var(--outcome);
     background: var(--flag-mid) !important;
 }
-.meeting-card:is(.completed, .cancelled):is(.theme-ashraf, .theme-hossam) .mc-art { opacity: 1; }
-.meeting-card.theme-hossam:is(.completed, .cancelled) .mc-art::after { opacity: .6; background-image: url('/images/identity/eagle-gold.webp'); }
+.meeting-card:is(.completed, .cancelled).theme-ashraf .mc-art { opacity: 1; }
+
+#meetings-grid .meeting-card.theme-hossam:is(.completed, .cancelled) {
+    border-color: rgba(226,232,240,.2);
+    border-inline-start-color: var(--outcome);
+    background: #232a32 !important;
+}
+.meeting-card.theme-hossam:is(.completed, .cancelled) .mc-art { opacity: .42; }
 
 /* The next-meeting panel wears the colours of whoever is up next. */
 .sidebar .next-meeting-countdown { position: relative; isolation: isolate; overflow: hidden; }

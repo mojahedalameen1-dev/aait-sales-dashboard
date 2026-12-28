@@ -20,6 +20,9 @@ const LAYOUT_PROFILES = {
     ultra: { gap: 5, minCardWidth: 160, minCardHeight: 54, targetAspect: 1.7 }
 };
 
+/** A busy day spreads across at least four columns wherever four full-width cards fit. */
+const BUSY_DAY = { meetings: 10, minColumns: 4 };
+
 export function getMeetingLayoutMode(count) {
     if (count <= 12) return 'normal';
     if (count <= 25) return 'compact';
@@ -42,9 +45,10 @@ export function chooseMeetingGridLayout({ count, width, height, mode = getMeetin
 
     const maxColumns = Math.max(1, Math.min(itemCount,
         Math.floor((availableWidth + profile.gap) / (profile.minCardWidth + profile.gap)) || 1));
+    const minColumns = itemCount >= BUSY_DAY.meetings ? Math.min(BUSY_DAY.minColumns, maxColumns) : 1;
     let best = null;
 
-    for (let columns = 1; columns <= maxColumns; columns++) {
+    for (let columns = minColumns; columns <= maxColumns; columns++) {
         const rows = Math.ceil(itemCount / columns);
         const cardWidth = (availableWidth - profile.gap * (columns - 1)) / columns;
         const cardHeight = (availableHeight - profile.gap * (rows - 1)) / rows;
