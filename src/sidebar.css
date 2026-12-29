@@ -47,7 +47,6 @@
 .sidebar .next-meeting-countdown { padding: 13px 12px 10px; border-radius: 16px; min-height: 0; gap: 0; overflow: visible; }
 .sidebar .countdown-label { font-size: .76rem; margin: 0 0 3px; text-align: right; line-height: 1.5; }
 .sidebar #countdown-timer { font-size: clamp(2.3rem, 4.9vh, 3rem); line-height: 1.1; margin: 0; letter-spacing: 0; font-weight: 700; }
-.sidebar #countdown-caption { margin: 2px 0 0; font-size: .64rem; line-height: 1.3; }
 .sidebar #meeting-now-badge.has-running { position: absolute; top: 10px; left: 10px; margin: 0; padding: 3px 8px; font-size: .63rem; }
 .sidebar #meeting-now-badge { margin: 5px auto 0; padding: 5px 11px; min-height: 0; font-size: .71rem; line-height: 1.5; animation: none; }
 .sidebar .sidebar-meeting-details { padding-top: 8px; margin-top: 8px; border-top: 1px solid rgba(148,163,184,.12); text-align: center; }
@@ -254,4 +253,106 @@
 @media (prefers-reduced-motion: reduce) {
     #dhikr-text, #dhikr-category, #dhikr-source { transition: none; }
     .sidebar *, .sidebar *::before, .sidebar *::after { animation: none !important; scroll-behavior: auto; }
+}
+
+/* Next meeting: name what the countdown is counting to. */
+.countdown-meeting { display: grid; justify-items: center; gap: 1px; min-width: 0; width: 100%; margin-top: 4px; }
+.countdown-meeting[hidden], #countdown-timer[hidden], .stat-card[hidden] { display: none; }
+#countdown-client { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .92rem; line-height: 1.45; color: var(--text-white); }
+#countdown-engineer { font-size: .78rem; line-height: 1.4; color: #b9c8d1; }
+.sidebar .stats-section { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); }
+.sidebar #stat-missed { color: #f58b95; }
+.sidebar #stat-overdue { color: #fbbf24; }
+.sidebar .stat-card.is-zero .val { color: #7f929e; }
+.sidebar .countdown-label { color: #b9c8d1; }
+.light-mode .sidebar :is(#countdown-engineer, .countdown-label) { color: #526e7d; }
+.notification-toast { background: #10202c; border-color: rgba(255,255,255,.22); backdrop-filter: none; }
+.toast-message { color: #d3dee6; }
+.light-mode .notification-toast { background: #fff; }
+.light-mode .toast-message { color: #40566a; }
+.light-mode .sidebar #stat-missed { color: #b4232f; }
+.light-mode .sidebar #stat-overdue { color: #895b08; }
+.next-meeting-countdown.urgent #countdown-timer { color: #ff8a97; }
+.light-mode .next-meeting-countdown.urgent #countdown-timer { color: #b4232f; }
+
+@media (min-width: 761px) {
+    .is-idle, .is-idle * { cursor: none !important; }
+    .sidebar .controls { transition: opacity .3s ease; }
+    .is-idle .sidebar .controls { opacity: .35; }
+    .is-idle.display-mode .sidebar .controls { opacity: 0; }
+}
+
+/* Wall display. Everything scales from one unit tied to the screen, so a 65-inch
+   TV reads the same whether Brave casts at 1080p, 1440p or 4K. */
+@media (min-width: 1200px) and (min-height: 821px) {
+    :root { --sidebar-width: clamp(340px, 22.4vw, 880px); }
+    .sidebar { --s: clamp(13px, min(1.78vh, .95vw), 36px); padding: calc(var(--s) * .7) calc(var(--s) * .85) calc(var(--s) * .6); }
+    .sidebar-scroll { gap: calc(var(--s) * .6); padding-bottom: 0; overflow: hidden; }
+    .sidebar .logo-section { gap: calc(var(--s) * .5); min-height: 0; }
+    .sidebar .logo-section img { width: calc(var(--s) * 1.7); height: calc(var(--s) * 1.7); }
+    .sidebar .logo-section h1 { font-size: calc(var(--s) * 1.25); }
+
+    .sidebar .clock-section {
+        display: grid; grid-template-columns: max-content minmax(0, 1fr); align-items: center; align-content: center;
+        column-gap: calc(var(--s) * .9); padding: calc(var(--s) * .6) calc(var(--s) * .9); text-align: start;
+    }
+    .sidebar #live-clock { grid-row: 1 / 3; margin: 0; font-size: calc(var(--s) * 2.5); line-height: 1.15; }
+    .sidebar #live-date { font-size: calc(var(--s) * .86); line-height: 1.45; color: var(--text-white); }
+    .sidebar #live-clock { letter-spacing: -.02em; font-size: calc(var(--s) * 2.3); }
+    .sidebar .day-summary { margin: 0; font-size: calc(var(--s) * .85); line-height: 1.45; }
+
+    .sidebar .next-meeting-countdown { padding: calc(var(--s) * .6) calc(var(--s) * .8); }
+    .sidebar .countdown-label { margin: 0; font-size: calc(var(--s) * .95); line-height: 1.4; }
+    .sidebar #countdown-timer { font-size: calc(var(--s) * 3); line-height: 1.12; }
+    .sidebar #countdown-client { font-size: calc(var(--s) * 1.15); }
+    .sidebar .countdown-owner, .sidebar #countdown-engineer { font-size: var(--s); }
+
+    .sidebar .voice-reminder-status { font-size: calc(var(--s) * .85); line-height: 1.4; }
+    .sidebar .voice-reminder-status svg { width: 1.1em; height: 1.1em; flex: none; }
+    .sidebar .pressure-summary, .sidebar .sync-warning { font-size: calc(var(--s) * .85); line-height: 1.4; }
+    .sidebar .stats-section { gap: calc(var(--s) * .4); }
+    .sidebar .stat-card { min-height: 0; padding: calc(var(--s) * .4) 2px; }
+    .sidebar .stat-card .val { font-size: calc(var(--s) * 1.6); }
+    .sidebar .stat-card .lbl { margin-top: 0; font-size: calc(var(--s) * .85); }
+
+    .sidebar .wellbeing-section { flex: 1 1 auto; min-height: 0; gap: calc(var(--s) * .6); padding: 0; }
+    .sidebar .wellbeing-heading h2 { font-size: calc(var(--s) * 1.05); }
+    .sidebar .wellbeing-heading h2 svg { width: 1.25em; height: 1.25em; }
+    .sidebar .city-chip { padding: calc(var(--s) * .15) calc(var(--s) * .55); font-size: calc(var(--s) * .85); }
+    .sidebar .city-chip svg { width: 1.1em; height: 1.1em; }
+    .sidebar .prayer-card { flex: none; padding: calc(var(--s) * .6) calc(var(--s) * .7); }
+    .sidebar .prayer-main { gap: calc(var(--s) * .15); margin: calc(var(--s) * .4) 0; padding: calc(var(--s) * .4); }
+    .sidebar .prayer-main:is([data-state='loading'], [data-state='unavailable']) { min-block-size: calc(var(--s) * 7); }
+    .sidebar .prayer-main h3 { font-size: calc(var(--s) * 1.15); }
+    .sidebar .prayer-phase-label { font-size: calc(var(--s) * .9); }
+    .sidebar .prayer-countdown { font-size: calc(var(--s) * 2.4); }
+    .sidebar .prayer-countdown.is-message { font-size: calc(var(--s) * 1.45); }
+    .sidebar .prayer-countdown-caption { display: none; }
+    .sidebar .prayer-appointment, .sidebar .prayer-next-detail { margin: 0; font-size: calc(var(--s) * .9); }
+    .sidebar .prayer-timeline { --prayer-state-track: calc(var(--s) * .95); padding-top: calc(var(--s) * .4); }
+    .sidebar .prayer-timeline::before { top: calc(var(--s) * .4 + 3px); }
+    .sidebar .prayer-timeline-state { font-size: calc(var(--s) * .75); }
+    .sidebar .prayer-timeline li > span:not(.prayer-timeline-state) { font-size: calc(var(--s) * .9); line-height: 1.4; }
+    .sidebar .prayer-timeline time { font-size: calc(var(--s) * .85); line-height: 1.4; }
+    .sidebar .prayer-card:not(.has-warning, .has-error) .prayer-status { display: none; }
+    .sidebar .prayer-status-row { margin-top: calc(var(--s) * .2); }
+    .sidebar .prayer-card:is(.has-warning, .has-error) .prayer-status { font-size: calc(var(--s) * .8); line-height: 1.35; }
+    .sidebar .prayer-alert-status { margin-top: calc(var(--s) * .3); padding: calc(var(--s) * .3); font-size: calc(var(--s) * .95); line-height: 1.4; }
+
+    .sidebar .dhikr-card { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; padding: calc(var(--s) * .55) calc(var(--s) * .7); }
+    .sidebar .dhikr-tools { font-size: calc(var(--s) * .85); }
+    .sidebar .dhikr-stage { flex: 1 1 auto; min-height: 0; }
+    .sidebar .dhikr-category { display: none; }
+    .sidebar #dhikr-text { font-size: calc(var(--s) * 1.3); line-height: 1.6; }
+    .sidebar #dhikr-source { margin-top: 0; font-size: calc(var(--s) * .8); }
+
+    /* A warning earns its room from the decorative parts, never by clipping text. */
+    .sidebar-scroll:has(.sync-warning:not([hidden]), .pressure-summary.has-pressure, .prayer-alert-status:not([hidden]), .prayer-card.has-warning) :is(.logo-section, .dhikr-card .wellbeing-heading, #dhikr-source) { display: none; }
+
+    #notification-container { width: clamp(380px, 27vw, 1040px); }
+    .notification-toast { gap: 1.1vw; padding: 1vw 1.1vw; }
+    .toast-icon { width: 3vw; height: 3vw; }
+    .toast-icon svg { width: 1.7vw; height: 1.7vw; }
+    .toast-title { font-size: 1.3vw; }
+    .toast-message { font-size: 1.05vw; }
 }

@@ -1,0 +1,97 @@
+/* Each engineer owns a colour; the artwork on the card shows the kind of project.
+   Shady's cards also carry the Al Ahly crest, at their request. */
+.theme-mojahed { --id-from: #0a1d86; --id-to: #1233c4; --id-ink: #cfdcff; }
+.theme-ashraf { --id-from: #05451f; --id-to: #0a7a3a; --id-ink: #c9ffdd; }
+.theme-shady { --id-from: #6f0a18; --id-to: #b81229; --id-ink: #ffd9d9; }
+.theme-hossam { --id-from: #0a0a0a; --id-to: #24211b; --id-ink: #f2c14e; }
+
+#meetings-grid .meeting-card:is(.theme-mojahed, .theme-ashraf, .theme-shady, .theme-hossam):not(.completed, .cancelled) {
+    border-color: color-mix(in srgb, var(--id-ink) 45%, transparent);
+    background: linear-gradient(115deg, var(--id-from), var(--id-to));
+}
+
+.meeting-card { --pad: 12px; --art: 25cqw; --crest: 0px; }
+#meetings-grid.layout-compact .meeting-card { --pad: 7px; --art: 21cqw; }
+.meeting-card.theme-shady { --crest: 13cqw; }
+@media (min-width: 761px) and (max-height: 800px) {
+    .meeting-card { --pad: 6px; }
+    #meetings-grid.layout-compact .meeting-card { --pad: 3px; }
+}
+
+.mc-art, .mc-crest {
+    position: absolute;
+    z-index: 1;
+    top: calc(var(--pad) + var(--fs) * 2);
+    bottom: calc(var(--pad) + var(--fs) * 2.1);
+    pointer-events: none;
+}
+.mc-art { left: 2cqw; width: var(--art); color: var(--id-ink, #e6ecf1); }
+/* Compact cards keep their bottom row for the owner and chips. */
+#meetings-grid.layout-compact .mc-art,
+#meetings-grid.layout-compact .mc-crest { bottom: calc(var(--pad) + var(--fs) * 4); }
+.mc-art::before {
+    content: '';
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: min(100%, 100cqh - var(--fs) * 6);
+    aspect-ratio: 1;
+    border-radius: 50%;
+    background: currentColor;
+    opacity: .12;
+    transform: translate(-50%, -50%);
+}
+.mc-art .art-icon { position: absolute; stroke-width: 1.5; }
+.mc-art .art-0 { top: 16%; left: 20%; width: 60%; height: 68%; }
+.mc-art .art-1 { top: 0; left: 2%; width: 24%; height: 26%; opacity: .7; }
+.mc-art .art-2 { right: 2%; bottom: 0; width: 24%; height: 26%; opacity: .7; }
+
+.mc-crest {
+    right: 2.5cqw;
+    width: var(--crest);
+    background: url('/images/identity/ahly.webp') center / contain no-repeat;
+}
+
+#meetings-grid.layout-normal .meeting-card .mc-details { padding-inline: 0; padding-left: calc(var(--art) - var(--pad) + 2cqw); padding-right: var(--crest); }
+#meetings-grid.layout-compact .meeting-card :is(.mc-client, .mc-project-desc) { padding-left: calc(var(--art) - var(--pad) + 2cqw); padding-right: var(--crest); }
+
+/* Only Shady has a crest, and the large one replaces the small one except on the densest grid. */
+#meetings-grid:not(.layout-ultra) .mc-engineer .id-emblems { display: none; }
+#meetings-grid.layout-ultra :is(.mc-art, .mc-crest) { display: none; }
+.id-emblems { display: inline-flex; flex: none; align-items: center; vertical-align: middle; }
+.id-emblem { display: inline-block; flex: none; width: 1.1em; height: 1.75em; background: center / contain no-repeat; }
+.id-emblem.is-ahly { background-image: url('/images/identity/ahly.webp'); }
+
+.meeting-card .mc-engineer { display: flex; align-items: center; justify-content: center; gap: .4em; }
+#meetings-grid.layout-compact .mc-engineer { justify-content: flex-start; }
+.mc-engineer-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+
+/* Chips sit on the engineer's colour, so they need their own solid ground. */
+.meeting-card:not(.completed, .cancelled) :is(.mc-ticket-pill, .type-online) { background: rgba(5,12,22,.6); }
+.meeting-card:not(.completed, .cancelled, .current, .starts-soon) :is(.mc-relative, .mc-quick-join) { background: rgba(5,12,22,.6); }
+
+/* Finished cards give up their colour, so red and green only ever mean the outcome. */
+#meetings-grid .meeting-card:is(.completed, .cancelled) .mc-art { color: #9aa6b2; opacity: .5; }
+#meetings-grid .meeting-card:is(.completed, .cancelled) .mc-crest { opacity: .6; }
+
+/* The next-meeting panel wears the colour of whoever is up next. */
+.sidebar .next-meeting-countdown[class*='theme-'] {
+    border-color: color-mix(in srgb, var(--id-ink) 55%, transparent);
+    background: linear-gradient(115deg, var(--id-from), var(--id-to));
+}
+.light-mode .sidebar .next-meeting-countdown[class*='theme-'] { background: color-mix(in srgb, var(--id-to) 12%, #fff); }
+.countdown-owner { display: inline-flex; align-items: center; gap: .45em; font-size: .78rem; }
+
+/* The meeting the countdown is about. A running one keeps its own rose ring. */
+#meetings-grid .meeting-card.is-next:not(.current) {
+    border: 4px solid #ffc53d;
+    box-shadow: 0 0 0 3px rgba(255,197,61,.55), 0 0 26px rgba(255,197,61,.6);
+}
+
+/* Compact cards have room for one clear picture, not three small ones. */
+#meetings-grid.layout-compact .mc-art { --art: 21cqw; }
+#meetings-grid.layout-compact .mc-art .art-0 { top: 14%; left: 14%; width: 72%; height: 72%; }
+#meetings-grid.layout-compact .mc-art::before { width: min(100%, 100cqh - var(--fs) * 5); }
+#meetings-grid.layout-compact .mc-art :is(.art-1, .art-2) { display: none; }
+.sidebar .next-meeting-countdown[class*='theme-'] > :is(span, div):first-child { color: #fff; opacity: .9; }
+.light-mode .sidebar .next-meeting-countdown[class*='theme-'] > :is(span, div):first-child { color: inherit; }

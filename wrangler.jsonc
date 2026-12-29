@@ -8,6 +8,8 @@
     "nodejs_compat",
     "nodejs_compat_populate_process_env"
   ],
+  // Read live through the Sheets API once the sheet is shared with the service account.
+  "vars": { "GOOGLE_SHEETS_SPREADSHEET_ID": "1HtuoDOjS3FDcs1BlHmJCc6Vu6LqMdTy9ewwgszsDX2E" },
   "workers_dev": true,
   "preview_urls": false,
   "triggers": {

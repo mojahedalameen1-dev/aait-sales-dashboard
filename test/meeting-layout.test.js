@@ -46,3 +46,19 @@ for (const viewport of viewportCases) {
         });
     }
 }
+
+test('a busy day uses at least four columns when four cards fit', () => {
+    for (const count of [10, 12, 13, 14, 15, 18, 25]) {
+        const mode = getMeetingLayoutMode(count);
+        for (const viewport of [{ width: 1920, height: 1080 }, { width: 1905, height: 915 }]) {
+            const layout = chooseMeetingGridLayout({ count, ...estimateGridBox(viewport, mode), mode });
+            assert.equal(layout.columns >= 4, true, `${count} meetings chose ${layout.columns} columns`);
+            assert.equal(layout.fits, true);
+        }
+    }
+});
+
+test('quiet days and narrow screens keep fewer columns', () => {
+    assert.equal(chooseMeetingGridLayout({ count: 9, width: 1420, height: 1030 }).columns, 3);
+    assert.equal(chooseMeetingGridLayout({ count: 12, width: 700, height: 1000 }).columns <= 2, true);
+});

@@ -1,4 +1,4 @@
-const FRESH_SECONDS = 30;
+const FRESH_SECONDS = 10;
 const STALE_SECONDS = 24 * 60 * 60;
 
 /** The stale copy is only used if the fresh read fails; it never receives a new fetch timestamp. */

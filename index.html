@@ -101,9 +101,12 @@
         </div>
 
         <div class="next-meeting-countdown">
-            <span class="countdown-label">متبقي على الاجتماع القادم</span>
-            <div id="countdown-timer" class="en-nums">00:00</div>
-            <div id="countdown-caption" class="countdown-caption">دقيقة : ثانية</div>
+            <span class="countdown-label">الاجتماع التالي</span>
+            <div id="countdown-timer" class="en-nums" hidden>00:00</div>
+            <div id="countdown-meeting" class="countdown-meeting" hidden>
+                <strong id="countdown-client" dir="auto"></strong>
+                <span class="countdown-owner"><span id="countdown-emblems"></span><span id="countdown-engineer"></span></span>
+            </div>
         </div>
 
         <div id="voice-reminder-status" class="voice-reminder-status" role="status" aria-live="off">
@@ -126,7 +129,15 @@
             </div>
             <div class="stat-card">
                 <span class="val en-nums" id="stat-done">0</span>
-                <span class="lbl">منتهي</span>
+                <span class="lbl">تم</span>
+            </div>
+            <div class="stat-card">
+                <span class="val en-nums" id="stat-missed">0</span>
+                <span class="lbl">لم يتم</span>
+            </div>
+            <div class="stat-card" hidden>
+                <span class="val en-nums" id="stat-overdue">0</span>
+                <span class="lbl">بلا نتيجة</span>
             </div>
             <div class="stat-card">
                 <span class="val en-nums" id="stat-total">0</span>

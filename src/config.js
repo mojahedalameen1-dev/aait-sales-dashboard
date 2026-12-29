@@ -24,6 +24,7 @@ export const ENGINEERS = [
         aliases: ['شادي', 'shady'],
         theme: 'shady',
         color: '#C6242C',
+        emblems: ['ahly'],
         audioPrefix: 's'
     },
     {
@@ -31,7 +32,7 @@ export const ENGINEERS = [
         label: 'م.حسام',
         aliases: ['حسام', 'hossam', 'hussam'],
         theme: 'hossam',
-        color: '#FF6D00',
+        color: '#D9A21B',
         meetingReminderAudioEnabled: false,
         audioPrefix: null
     }

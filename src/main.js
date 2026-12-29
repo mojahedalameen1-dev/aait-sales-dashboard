@@ -5,6 +5,9 @@ import '@fontsource/ibm-plex-sans-arabic/700.css';
 import './style.css';
 import './sidebar.css';
 import './meeting-cards.css';
+import './engineer-identity.css';
+import { getProjectType } from './project-types.js';
+import { renderProjectArt } from './project-art.js';
 import './call-announcement.css';
 import { createPrayerCard, populatePrayerCities } from './prayer-card.js';
 import { createPrayerAlerts } from './prayer-alerts.js';
@@ -55,7 +58,6 @@ import {
 } from './data.js';
 import { 
     startNotificationLoop, 
-    requestNotificationPermission,
     unlockAudio,
     setAudioStateListener,
     AUDIO_STATE,
@@ -77,6 +79,7 @@ import {
 } from './utils.js';
 import { APP_TIME_ZONE, getEngineerColor, getEngineerTheme, getEngineerProfile } from './config.js';
 import { chooseMeetingGridLayout, getMeetingLayoutMode, getConfirmationBadge } from './meeting-layout.js';
+import { getMeetingDisplay, getMeetingType, getRelativeMeetingLabel, getSyncWarning } from './meeting-display.js';
 
 // ========================================
 // 🌐 State & Constants
@@ -88,6 +91,7 @@ let activeSyncResult = null;
 let clockIntervalId = null;
 let dynamicUpdateIntervalId = null;
 let screenWakeLock = null;
+let wakeLockPending = false;
 let lastTimingStateSnapshot = '';
 let lastGridSignature = null;
 let prayerCard = null;
@@ -104,7 +108,10 @@ let meetingDetailsDialog = null;
 
 function getLayoutPreviewMeetings() {
     if (!import.meta.env.DEV) return null;
-    const count = Number(new URLSearchParams(window.location.search).get('layoutPreview'));
+    const params = new URLSearchParams(window.location.search);
+    const count = Number(params.get('layoutPreview'));
+    // layoutStart=20 previews upcoming cards when checking the design late in the day.
+    const startHour = Math.min(23, Math.max(0, Number(params.get('layoutStart') ?? 8) || 0));
     if (![9, 12, 20, 25, 35, 50].includes(count)) return null;
 
     const clients = ['البلدية الشرقية', 'عبد العزيز للتطبيقات', 'أسامة غرم الله', 'شركة المدى', 'مركز المعرفة', 'مجموعة النور', 'نقل وتركي', 'مؤسسة البناء', 'مبيعات الخليج', 'أكاديمية المستقبل'];
@@ -114,7 +121,7 @@ function getLayoutPreviewMeetings() {
 
     return Array.from({ length: count }, (_, index) => {
         const ticket = `AA${837500 + index}`;
-        const hour = 8 + Math.floor(index * 10 / Math.max(1, count - 1));
+        const hour = startHour + Math.floor(index * Math.min(10, 23 - startHour) / Math.max(1, count - 1));
         const minute = index % 2 ? '30' : '00';
         return {
             id: `layout-preview-${index + 1}`,
@@ -179,31 +186,12 @@ function getDeveloperGradient(team) {
     return `linear-gradient(135deg, ${color}, color-mix(in srgb, ${color} 68%, #08111f))`;
 }
 
-function getMeetingDisplay(meeting) {
-    const project = toEnglishDigits(meeting?.project || '');
-    const ticketNum = project.match(/AA\d+/i)?.[0]?.toUpperCase() || '';
-    const typeKeywords = /عن\s+بعد|اون\s*لاين|أون\s*لاين|online|remote|حضوري|خارجي|زيارة|مكتب|مقر/gi;
-    const cleaned = project
-        .replace(ticketNum, '')
-        .replace(typeKeywords, '')
-        .replace(/[()[\]{}]/g, ' ')
-        .replace(/^[\s\-–—:،.]+|[\s\-–—:،.]+$/g, '')
-        .trim();
-    const parts = cleaned.split(/\s+-\s+|\s{2,}|[_|]+/).map(part => part.replace(/[()\[\]{}]/g, '').trim()).filter(Boolean);
-    const vagueTitle = /^(?:غير\s*محدد|اجتماع(?:\s*[اأإآ])?|عميل|تطبيق|[-—])$/i;
-    let client = parts[0] || '';
-    if (!client || vagueTitle.test(client)) client = 'اجتماع عميل';
-    return { client, projectDesc: parts.slice(1).join(' ').trim(), ticketNum };
-}
-
-function getRelativeMeetingLabel(timing) {
-    if (timing.state === 'running') return `بدأ منذ ${Math.max(1, Math.floor(Math.abs(timing.minutesUntil)))} دقيقة`;
-    if (timing.state !== 'upcoming') return '';
-    const minutes = Math.max(1, Math.ceil(timing.minutesUntil));
-    if (minutes < 60) return `بعد ${minutes} دقيقة`;
-    const hours = Math.floor(minutes / 60);
-    const remainder = minutes % 60;
-    return remainder ? `بعد ${hours} س و${remainder} د` : `بعد ${hours} ساعة`;
+/** A crest beside the engineer's name, where one was asked for. */
+function renderEmblems(team) {
+    const emblems = getEngineerProfile(team)?.emblems || [];
+    return emblems.length
+        ? `<span class="id-emblems" aria-hidden="true">${emblems.map(name => `<span class="id-emblem is-${name}"></span>`).join('')}</span>`
+        : '';
 }
 
 function getMeetingProgress(timing) {
@@ -228,26 +216,13 @@ function setSafeText(id, text) {
     if (el) el.textContent = toEnglishDigits(text);
 }
 
-function animateCount(id, targetValue, duration = 1500) {
-    const el = document.getElementById(id);
-    if (!el) return;
-    const start = parseInt(el.textContent) || 0;
-    const target = parseInt(targetValue) || 0;
-    if (start === target) return;
-    
-    const startTime = performance.now();
-    
-    function update(currentTime) {
-        const elapsed = currentTime - startTime;
-        const progress = Math.min(elapsed / duration, 1);
-        // Ease out cubic
-        const eased = 1 - Math.pow(1 - progress, 3);
-        const current = Math.round(start + (target - start) * eased);
-        el.textContent = current;
-        if (progress < 1) requestAnimationFrame(update);
-    }
-    
-    requestAnimationFrame(update);
+/** Counts are written directly: a cast tab can be throttled before an animation ends. */
+function setStat(id, value, hideWhenZero = false) {
+    setSafeText(id, String(value));
+    const tile = document.getElementById(id)?.closest('.stat-card');
+    if (!tile) return;
+    tile.classList.toggle('is-zero', value === 0);
+    if (hideWhenZero) tile.hidden = value === 0;
 }
 
 function updateDaySummary(meetings) {
@@ -317,7 +292,24 @@ function applyMeetingGridLayout(grid, count) {
     grid.dataset.layoutCardWidth = String(Math.round(layout.cardWidth));
     grid.dataset.layoutCardHeight = String(Math.round(layout.cardHeight));
     grid.dataset.layoutFits = String(layout.fits);
+    fitCardText(grid);
     return layout;
+}
+
+/** Shrink only the cards whose title or description needs more lines than the card holds. */
+function fitCardText(grid) {
+    if (grid.classList.contains('layout-ultra')) return;
+    const cards = [...grid.querySelectorAll('.meeting-card')];
+    for (const card of cards) card.classList.remove('is-tight');
+    // Read every card before writing, so the browser lays the grid out only once.
+    const tight = cards.filter(card => {
+        const details = card.querySelector('.mc-details');
+        const title = card.querySelector('.mc-client');
+        // The slack ignores Arabic descenders; a hidden third line is far taller.
+        return (details && details.scrollHeight > details.clientHeight + 1)
+            || (title && title.scrollHeight > title.clientHeight * 1.25);
+    });
+    for (const card of tight) card.classList.add('is-tight');
 }
 
 function scheduleMeetingGridLayout() {
@@ -413,9 +405,30 @@ function openMeetingDetails(meeting) {
     meetingDetailsDialog.showModal();
 }
 
+const isStartingSoon = timing => timing.state === 'upcoming' && timing.minutesUntil <= 10;
+const getJoinLabel = timing => timing.state === 'running' ? 'ادخل الآن' : isStartingSoon(timing) ? 'دخول' : 'الرابط';
+
+/** Refresh the minute-level text in place so cards never show a stale countdown. */
+function updateCardTimes() {
+    const cards = document.querySelectorAll('#meetings-grid .meeting-card:not(.completed):not(.cancelled)');
+    if (!cards.length) return;
+    const byId = new Map(activeMeetings.map(meeting => [String(meeting.id), meeting]));
+    for (const card of cards) {
+        const meeting = byId.get(card.dataset.meetingId);
+        if (!meeting) continue;
+        const timing = getMeetingTimingState(meeting);
+        const relative = card.querySelector('.mc-relative');
+        const label = getRelativeMeetingLabel(timing);
+        if (relative && label && relative.textContent !== label) relative.textContent = label;
+        const bar = card.querySelector('.mc-progress span');
+        const width = `${getMeetingProgress(timing).toFixed(1)}%`;
+        if (bar && bar.style.width !== width) bar.style.width = width;
+    }
+}
+
 function cardStateKey(meeting, timing = getMeetingTimingState(meeting)) {
     const attention = getConfirmationBadge(meeting.confirmation, timing)?.attention;
-    return `${meeting.id}:${timing.state}:${attention ? 'follow-up' : ''}`;
+    return `${meeting.id}:${timing.state}:${attention ? 'follow-up' : ''}:${isStartingSoon(timing) ? 'soon' : ''}`;
 }
 
 function renderUI(meetings) {
@@ -431,13 +444,18 @@ function renderUI(meetings) {
     // Update Stats (Arabic Grammar)
     const meetingStates = todayMeetings.map(meeting => ({ meeting, timing: getMeetingTimingState(meeting) }));
     lastTimingStateSnapshot = meetingStates.map(item => cardStateKey(item.meeting, item.timing)).join('|');
-    const runningNow = meetingStates.filter(item => item.timing.state === 'running');
-    const upcoming = meetingStates.filter(item => item.timing.state === 'upcoming');
 
-    animateCount('stat-total', todayMeetings.length);
-    animateCount('stat-done', todayMeetings.filter(m => isDone(m)).length);
-    animateCount('stat-pending', upcoming.length);
-    animateCount('stat-urgent', runningNow.length);
+    const countState = state => meetingStates.filter(item => item.timing.state === state).length;
+    const done = todayMeetings.filter(meeting => isDone(meeting)).length;
+    const missed = todayMeetings.filter(meeting => !isDone(meeting) && isCancelled(meeting)).length;
+    const counted = done + missed + countState('running') + countState('upcoming');
+    setStat('stat-urgent', countState('running'));
+    setStat('stat-pending', countState('upcoming'));
+    setStat('stat-done', done);
+    setStat('stat-missed', missed);
+    // Past meetings with no recorded outcome; shown only when there is something to chase.
+    setStat('stat-overdue', todayMeetings.length - counted, true);
+    setStat('stat-total', todayMeetings.length);
     updateDaySummary(todayMeetings);
     updatePressureSummary(todayMeetings);
 
@@ -455,8 +473,8 @@ function renderUI(meetings) {
     applyMeetingGridLayout(grid, sorted.length);
 
     const gridSignature = JSON.stringify({
-        error: activeSyncResult?.error || '',
-        stale: Boolean(activeSyncResult?.stale),
+        // Sync health has its own banner; it only changes the grid when the grid is empty.
+        empty: sorted.length ? '' : [getSyncWarning(activeSyncResult), activeSyncResult?.sheetName, today].join('|'),
         meetings: sorted.map(meeting => [
             meeting.id, meeting.date, meeting.time, meeting.project, meeting.team, meeting.via,
             meeting.status, meeting.ticketUrl, meeting.meetUrl, meeting.clientStatus,
@@ -486,23 +504,19 @@ function renderUI(meetings) {
             <div class="mc-confirmation tone-${badge.tone}${badge.attention ? ' needs-follow-up' : ''}" title="تأكيد الاجتماع: ${badge.label}">
                 <i data-lucide="${badge.icon}" aria-hidden="true"></i><span>${badge.label}</span>
             </div>` : '';
-        const gradient = getDeveloperGradient(m.team);
         const engineerTheme = getEngineerTheme(m.team);
+        const hasIdentity = engineerTheme !== 'default';
         const { client, projectDesc, ticketNum } = getMeetingDisplay(m);
         
-        // Meeting Type Classification (Sourced ONLY from m.via)
-        let meetingType = (m.via || '').trim();
-        let typeClass = 'type-online';
-        if (/حضوري|مكتب|مقر/i.test(meetingType)) typeClass = 'type-office';
-        else if (/خارجي|زيارة|عميل/i.test(meetingType)) typeClass = 'type-external';
-
-        const isOnline = /بعد|remote|zoom|google meet|online|اون لاين/i.test(meetingType);
-        const hasSafeMeetingUrl = isOnline && isSafeMeetingUrl(m.meetUrl);
+        const { label: meetingType, kind: meetingKind } = getMeetingType(m.via);
+        const isOnline = meetingKind === 'online';
+        const isActive = !done && !cancelled;
+        const hasSafeMeetingUrl = isActive && isOnline && isSafeMeetingUrl(m.meetUrl);
         const hasSafeTicketUrl = isSafeMeetingUrl(m.ticketUrl);
         const engineerLabel = getEngineerShortName(m.team);
         const isUltraLayout = layoutMode === 'ultra';
         const ultraTitle = [client, projectDesc].filter(Boolean).join(' — ') || client;
-        const startsSoon = timingState === 'upcoming' && timing.minutesUntil <= 10;
+        const startsSoon = isStartingSoon(timing);
         const normalizedStatus = String(m.status || '')
             .replace(/[أإآ]/g, 'ا')
             .replace(/ؤ/g, 'و')
@@ -530,7 +544,7 @@ function renderUI(meetings) {
             : cancelled
                 ? cancelledStatusMeta
                 : timingState === 'running'
-                    ? { label: `جارٍ الآن · منذ ${Math.max(0, Math.abs(timing.minutesUntil))} د`, className: 'is-running', icon: 'loader-circle' }
+                    ? { label: 'جارٍ الآن', className: 'is-running', icon: 'loader-circle' }
                     : timingState === 'overdue'
                         ? { label: 'يحتاج متابعة', className: 'is-overdue', icon: 'alert-circle' }
                         : startsSoon
@@ -538,19 +552,23 @@ function renderUI(meetings) {
                             : { label: 'قادم', className: 'is-upcoming', icon: 'clock' };
         const relativeLabel = getRelativeMeetingLabel(timing);
         const progress = getMeetingProgress(timing);
-        const joinLabel = timingState === 'running' ? 'ادخل الآن' : startsSoon ? 'دخول الاجتماع' : 'الرابط';
-        const noLinkLabel = !meetingType ? 'الطريقة غير محددة' : isOnline ? 'لا يوجد رابط' : 'حضوري';
+        const joinLabel = getJoinLabel(timing);
+        // In-person meetings carry their type badge below; only a missing link needs a warning here.
+        const noLinkLabel = !isActive ? '' : !meetingType ? 'الطريقة غير محددة' : isOnline ? 'لا يوجد رابط' : '';
 
         return `
             <article class="meeting-card ${done ? 'completed' : ''} ${cancelled ? 'cancelled' : ''} ${isUltraLayout ? 'is-ultra-card' : ''}
-                 ${timingState === 'running' ? 'current' : ''} ${timingState === 'overdue' ? 'overdue' : ''}
-                 ${engineerTheme !== 'default' ? `theme-${engineerTheme}` : ''}"
-                 style="background: ${gradient}" data-meeting-id="${escapeHTML(String(m.id))}"
+                 ${timingState === 'running' ? 'current' : ''} ${timingState === 'overdue' ? 'overdue' : ''} ${startsSoon ? 'starts-soon' : ''}
+                 ${hasIdentity ? `theme-${engineerTheme}` : ''}"
+                 ${hasIdentity ? '' : `style="background: ${getDeveloperGradient(m.team)}"`} data-meeting-id="${escapeHTML(String(m.id))}"
                  ${isUltraLayout ? `role="button" tabindex="0" aria-haspopup="dialog" aria-label="عرض تفاصيل الاجتماع: ${safeDisplayText(ultraTitle)}${badge ? '، ' + badge.label : ''}"` : 'tabindex="-1"'}>
-              <div class="card-bg-pattern"></div>
+              <div class="mc-art" data-project-type="${getProjectType(m.project)}" aria-hidden="true">${renderProjectArt(getProjectType(m.project))}</div>
+              ${engineerTheme === 'shady' ? '<div class="mc-crest" aria-hidden="true"></div>' : ''}
               <header class="mc-header">
               ${outcomeMeta
                 ? `<div class="mc-outcome-badge ${outcomeMeta.className}" title="${safeDisplayText(outcomeMeta.ariaLabel)}" aria-label="${safeDisplayText(outcomeMeta.ariaLabel)}"><span class="mc-outcome-symbol" aria-hidden="true">${outcomeMeta.symbol}</span><span>${safeDisplayText(outcomeMeta.label)}</span></div>`
+                : !isUltraLayout && confirmationMarkup
+                ? confirmationMarkup
                 : isUltraLayout || timingState !== 'running'
                 ? `<div class="mc-status ${statusMeta.className}" title="${safeDisplayText(statusMeta.label)}" aria-label="الحالة: ${safeDisplayText(statusMeta.label)}"><i data-lucide="${statusMeta.icon}"></i><span>${statusMeta.label}</span></div>`
                 : ''}
@@ -559,18 +577,18 @@ function renderUI(meetings) {
                 ${isUltraLayout
                     ? `<span class="mc-quick-join" aria-hidden="true"><i data-lucide="video"></i></span>`
                     : `<a href="${escapeHTML(m.meetUrl)}" target="_blank" rel="noopener noreferrer" class="mc-quick-join" aria-label="الانضمام إلى اجتماع ${escapeHTML(client)}"><i data-lucide="video"></i><span>${joinLabel}</span></a>`}
-              ` : `<div class="mc-location-state ${isOnline ? 'missing-link' : ''}">${noLinkLabel}</div>`}
+              ` : noLinkLabel ? `<div class="mc-location-state missing-link">${noLinkLabel}</div>` : ''}
               </header>
 
               <div class="card-content">
                 <div class="mc-details">
-                  ${confirmationMarkup}
-                  ${isUltraLayout ? `<div class="mc-ultra-title" title="${safeDisplayText(ultraTitle)}">${safeDisplayText(ultraTitle)}</div>` : ''}
-                  <div class="mc-client" title="${safeDisplayText(client)}">${safeDisplayText(client)}</div>
-                  <div class="mc-engineer" title="مع ${safeDisplayText(engineerLabel)}"><span class="mc-engineer-prefix">مع </span><span class="mc-engineer-name">${safeDisplayText(engineerLabel)}</span></div>
-                  ${projectDesc ? `<div class="mc-project-desc" title="${safeDisplayText(projectDesc)}">${safeDisplayText(projectDesc)}</div>` : ''}
+                  ${isUltraLayout ? confirmationMarkup : ''}
+                  ${isUltraLayout ? `<div class="mc-ultra-title" dir="auto" title="${safeDisplayText(ultraTitle)}">${safeDisplayText(ultraTitle)}</div>` : ''}
+                  <div class="mc-client" dir="auto" title="${safeDisplayText(client)}">${safeDisplayText(client)}</div>
+                  <div class="mc-engineer" title="مع ${safeDisplayText(engineerLabel)}">${renderEmblems(m.team)}<span class="mc-engineer-prefix">مع </span><span class="mc-engineer-name">${safeDisplayText(engineerLabel)}</span></div>
+                  ${projectDesc ? `<div class="mc-project-desc" dir="auto" title="${safeDisplayText(projectDesc)}">${safeDisplayText(projectDesc)}</div>` : ''}
                   <div class="mc-meta">
-                    ${meetingType ? `<div class="mc-type-badge ${typeClass}" title="${safeDisplayText(meetingType)}">${safeDisplayText(meetingType)}</div>` : ''}
+                    ${meetingType ? `<div class="mc-type-badge type-${meetingKind}" title="${safeDisplayText(meetingType)}">${safeDisplayText(meetingType)}</div>` : ''}
                     ${ticketNum ? (isUltraLayout
                         ? `<span class="mc-ticket-pill">${ticketNum}</span>`
                         : hasSafeTicketUrl
@@ -595,8 +613,7 @@ function renderUI(meetings) {
     }).join('');
 
     refreshIcons();
-
-
+    fitCardText(grid);
     updateDynamicState();
 }
 
@@ -615,7 +632,7 @@ function updateLiveMeetingState() {
 }
 
 function renderEmptyState(grid) {
-    const hasError = Boolean(activeSyncResult?.error);
+    const hasError = Boolean(getSyncWarning(activeSyncResult));
     const hasCache = Boolean(activeSyncResult?.hasCache);
     const title = hasError
         ? 'تعذر تحديث اجتماعات اليوم'
@@ -671,18 +688,30 @@ function updateCountdown(meeting) {
     const timer = document.getElementById('countdown-timer');
     const label = document.querySelector('.countdown-label');
     const countdownContainer = document.querySelector('.next-meeting-countdown');
-    const caption = document.getElementById('countdown-caption');
+    const details = document.getElementById('countdown-meeting');
 
     if (!timer || !label || !countdownContainer) return;
+    timer.hidden = !meeting;
+    if (details) details.hidden = !meeting;
+
+    const theme = meeting ? getEngineerTheme(meeting.team) : 'default';
+    if (countdownContainer.dataset.theme !== theme) {
+        countdownContainer.classList.remove(`theme-${countdownContainer.dataset.theme}`);
+        countdownContainer.dataset.theme = theme;
+        if (theme !== 'default') countdownContainer.classList.add(`theme-${theme}`);
+        const emblems = document.getElementById('countdown-emblems');
+        if (emblems) emblems.innerHTML = meeting ? renderEmblems(meeting.team) : '';
+    }
 
     if (!meeting) {
-        timer.textContent = "00:00";
-        timer.style.display = 'block';
-        label.textContent = "لا اجتماعات متبقية اليوم";
+        label.textContent = !activeSyncResult ? 'جاري تحميل الاجتماعات' : activeMeetings.some(item => item.date === formatTodayDate())
+            ? 'انتهت اجتماعات اليوم' : 'لا اجتماعات اليوم';
         countdownContainer.classList.remove('urgent');
-        if (caption) caption.hidden = true;
         return;
     }
+
+    setSafeText('countdown-client', getMeetingDisplay(meeting).client);
+    setSafeText('countdown-engineer', [getEngineerShortName(meeting.team), formatTime12h(meeting.time)].filter(Boolean).join(' · '));
 
     const timing = getMeetingTimingState(meeting);
     const diff = timing.minutesUntil * 60000;
@@ -690,35 +719,16 @@ function updateCountdown(meeting) {
     // Urgency handling (< 5 mins)
     if (diff > 0 && diff < 5 * 60000) {
         countdownContainer.classList.add('urgent');
-        timer.style.color = 'var(--color-urgent)';
     } else {
         countdownContainer.classList.remove('urgent');
-        timer.style.color = 'var(--text-white)';
     }
 
     if (timing.state === 'running') {
         label.textContent = 'المتبقي للاجتماع الجاري';
-        timer.style.display = 'block';
         timer.textContent = formatDuration(Math.max(0, timing.duration * 60 + timing.minutesUntil * 60));
-        if (caption) { caption.hidden = false; caption.textContent = 'دقيقة : ثانية'; }
     } else {
         label.textContent = timing.minutesUntil <= 5 ? 'يبدأ الاجتماع قريباً' : 'الاجتماع التالي';
-        timer.style.display = 'block';
-        if (caption) {
-            caption.hidden = false;
-            caption.textContent = timing.minutesUntil >= 60 ? 'ساعة : دقيقة : ثانية' : 'دقيقة : ثانية';
-        }
-        const hours = Math.floor(diff / 3600000);
-        const mm = Math.floor((diff % 3600000) / 60000);
-        const ss = Math.floor((diff % 60000) / 1000);
-
-        let timeStr = "";
-        if (hours > 0) {
-            timeStr = `${hours}:${String(mm).padStart(2, '0')}:${String(ss).padStart(2, '0')}`;
-        } else {
-            timeStr = `${String(mm).padStart(2, '0')}:${String(ss).padStart(2, '0')}`;
-        }
-        timer.textContent = toEnglishDigits(timeStr);
+        timer.textContent = formatDuration(diff / 1000);
     }
 
     // Automated Aurora Intensity & Position
@@ -730,8 +740,10 @@ function updateCountdown(meeting) {
 
 function updateDynamicState() {
     updateVoiceReminderStatus();
+    updateCardTimes();
     if (!activeMeetings || !activeMeetings.length) {
         updateCountdown(null);
+        markNextCard(null);
         return;
     }
 
@@ -758,8 +770,15 @@ function updateDynamicState() {
     const auroraColor = current ? getEngineerColor(current.team) : '#2962FF';
     document.documentElement.style.setProperty('--aurora-color', `${auroraColor}22`);
 
-    // Overlapping meetings detection (diff < 5 mins)
     updateCountdown(current);
+    markNextCard(current);
+}
+
+/** Ring the card the countdown is about, so it stands out from across the room. */
+function markNextCard(meeting) {
+    for (const card of document.querySelectorAll('#meetings-grid .meeting-card')) {
+        card.classList.toggle('is-next', Boolean(meeting) && card.dataset.meetingId === String(meeting.id));
+    }
 }
 
 function formatDuration(seconds) {
@@ -810,21 +829,17 @@ function updateVoiceReminderStatus() {
 function updateSyncStatus(result, isLoading = false) {
     const container = document.getElementById('sync-warning');
     if (!container) return;
-    const failed = Boolean(result?.stale || result?.error || result?.fromCache);
     if (isLoading) return; // Keep a real failure visible while retrying.
-    container.hidden = !failed;
-    container.dataset.lastSync = result?.lastSync || '';
-    container.dataset.syncError = !failed ? '' : result?.lastSync
-        ? 'تعذر تحديث الاجتماعات؛ نعرض آخر نسخة محفوظة.'
-        : 'تعذر تحميل الاجتماعات؛ تحقق من الاتصال وأعد التحديث.';
-    if (failed) updateSyncAge();
+    updateSyncAge(result);
 }
 
-function updateSyncAge() {
+function updateSyncAge(result = activeSyncResult) {
     const container = document.getElementById('sync-warning');
     const text = container?.querySelector('span');
-    if (!container || container.hidden || !text) return;
-    text.textContent = [container.dataset.syncError, formatSyncAge(container.dataset.lastSync)].filter(Boolean).join(' ');
+    if (!text) return;
+    const warning = getSyncWarning(result);
+    container.hidden = !warning;
+    if (text.textContent !== warning) text.textContent = warning;
 }
 
 function setModalBackgroundInert(modal, inert) {
@@ -862,26 +877,24 @@ function trapDialogFocus(event, dialog) {
     }
 }
 
-function formatSyncAge(lastSync) {
-    if (!lastSync) return '';
-    const seconds = Math.max(0, Math.floor((Date.now() - new Date(lastSync).getTime()) / 1000));
-    if (!Number.isFinite(seconds)) return 'وقت آخر تحديث غير معروف';
-    const age = seconds < 45 ? 'الآن' : seconds < 3600 ? `منذ ${Math.floor(seconds / 60)} دقيقة` : `منذ ${Math.floor(seconds / 3600)} ساعة`;
-    return `آخر بيانات ناجحة ${age}`;
-}
+const controlFeedback = new WeakMap();
 
 function setControlFeedback(button, message, kind = 'success') {
     if (!button) return;
-    const original = button.dataset.tooltip;
+    const previous = controlFeedback.get(button);
+    if (previous) clearTimeout(previous.timer);
+    const original = previous?.original ?? button.dataset.tooltip;
     button.dataset.tooltip = message;
     button.title = message;
     button.classList.toggle('is-success', kind === 'success');
     button.classList.toggle('is-error', kind === 'error');
-    setTimeout(() => {
+    const timer = setTimeout(() => {
+        controlFeedback.delete(button);
         button.dataset.tooltip = original;
         button.title = original;
         button.classList.remove('is-success', 'is-error');
     }, 1800);
+    controlFeedback.set(button, { original, timer });
 }
 
 window.manualRefresh = async () => {
@@ -921,15 +934,18 @@ window.manualRefresh = async () => {
     }
 };
 
+function applyTheme(isLight) {
+    document.body.classList.toggle('light-mode', isLight);
+    const button = document.getElementById('theme-toggle-btn');
+    if (!button) return;
+    button.innerHTML = `<i data-lucide="${isLight ? 'sun' : 'moon'}"></i>`;
+    refreshIcons(button);
+}
+
 window.toggleTheme = () => {
-    const isLight = document.body.classList.toggle('light-mode');
+    const isLight = !document.body.classList.contains('light-mode');
     localStorage.setItem('theme', isLight ? 'light' : 'dark');
-    // Important: Query for i OR svg because Lucide replaces them
-    const icon = document.querySelector('#theme-toggle-btn i, #theme-toggle-btn svg');
-    if (icon) {
-        icon.setAttribute('data-lucide', isLight ? 'sun' : 'moon');
-        refreshIcons();
-    }
+    applyTheme(isLight);
 };
 
 function getRiyadhCalendarDate(date = new Date()) {
@@ -1072,18 +1088,16 @@ window.toggleSettings = () => {
     hydrateIqamaSettings(settings.prayerIqama || {});
 };
 
-window.unlockAudio = () => {
-    unlockAudio({ userGesture: navigator.userActivation?.isActive === true });
-    requestNotificationPermission();
-};
-
 async function requestScreenWakeLock() {
-    if (!('wakeLock' in navigator) || document.visibilityState !== 'visible') return;
+    if (!('wakeLock' in navigator) || document.visibilityState !== 'visible' || screenWakeLock || wakeLockPending) return;
+    wakeLockPending = true;
     try {
         screenWakeLock = await navigator.wakeLock.request('screen');
         screenWakeLock.addEventListener('release', () => { screenWakeLock = null; });
     } catch (error) {
         console.info('[Display] Wake lock unavailable:', error.message);
+    } finally {
+        wakeLockPending = false;
     }
 }
 
@@ -1092,7 +1106,6 @@ async function toggleDisplayMode() {
         if (!document.fullscreenElement) {
             await document.documentElement.requestFullscreen();
             document.body.classList.add('display-mode');
-            await requestScreenWakeLock();
         } else {
             await document.exitFullscreen();
         }
@@ -1102,10 +1115,21 @@ async function toggleDisplayMode() {
     }
 }
 
+/** Hide the pointer and quiet the controls once nobody is touching the wall display. */
+function setupIdleChrome(delayMs = 5000) {
+    let timer = null;
+    const wake = () => {
+        document.body.classList.remove('is-idle');
+        clearTimeout(timer);
+        timer = setTimeout(() => document.body.classList.add('is-idle'), delayMs);
+    };
+    for (const type of ['pointermove', 'pointerdown', 'keydown']) document.addEventListener(type, wake, { passive: true });
+    wake();
+}
+
 function syncDisplayModeButton() {
     const active = Boolean(document.fullscreenElement);
     document.body.classList.toggle('display-mode', active);
-    if (!active) screenWakeLock?.release?.();
     const button = document.getElementById('display-mode-btn');
     if (!button) return;
     const label = active ? 'إنهاء العرض' : 'شاشة العرض';
@@ -1146,45 +1170,6 @@ window.saveSettings = () => {
         input.focus();
     }
 };
-
-window.copyToSlack = (btn, text) => {
-    if (!btn || !text) return;
-
-    const showSuccess = () => {
-        const toast = btn.querySelector('.copy-toast');
-        if (toast) {
-            toast.classList.add('show');
-            setTimeout(() => toast.classList.remove('show'), 2000);
-        }
-    };
-
-    // FUNC-05: Clipboard API with Fallback
-    if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(text).then(showSuccess).catch(err => {
-            console.warn('Clipboard API failed, trying fallback:', err);
-            fallbackCopy(text) ? showSuccess() : console.error('Copy failed');
-        });
-    } else {
-        fallbackCopy(text) ? showSuccess() : console.error('Copy failed');
-    }
-};
-
-function fallbackCopy(text) {
-    try {
-        const el = document.createElement('textarea');
-        el.value = text;
-        el.setAttribute('readonly', '');
-        el.style.position = 'absolute';
-        el.style.left = '-9999px';
-        document.body.appendChild(el);
-        el.select();
-        const success = document.execCommand('copy');
-        document.body.removeChild(el);
-        return success;
-    } catch (err) {
-        return false;
-    }
-}
 
 // ========================================
 // 🚀 Initialization
@@ -1239,9 +1224,7 @@ async function initApp() {
     });
 
     // Theme sync
-    if (localStorage.getItem('theme') === 'light') {
-        document.body.classList.add('light-mode');
-    }
+    applyTheme(localStorage.getItem('theme') === 'light');
 
     // Audio State UI Handling
     const activation = document.getElementById('audio-activation');
@@ -1400,6 +1383,9 @@ async function initApp() {
     });
 
     document.addEventListener('fullscreenchange', syncDisplayModeButton);
+    // A cast tab or an F11 window needs the screen awake just as much as our own button does.
+    void requestScreenWakeLock();
+    setupIdleChrome();
     let frozen = false;
     function recheckAlerts({ resume = false, recovery = false } = {}) {
         if (frozen && !resume) return;
@@ -1432,7 +1418,7 @@ async function initApp() {
             void callReceiver?.checkSession();
             checkAudio();
         }
-        if (document.body.classList.contains('display-mode') && document.visibilityState === 'visible') requestScreenWakeLock();
+        void requestScreenWakeLock();
         recheckAlerts();
     });
 
