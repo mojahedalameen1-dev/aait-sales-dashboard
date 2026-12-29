@@ -1,4 +1,5 @@
 import { DEFAULT_PUBLISH_KEY, PREVIOUS_PUBLISH_KEY, DECEMBER_2026_GID } from '../src/meeting-source.js';
+import { fetchLiveSheet } from './sheets-live.js';
 const TIME_ZONE = 'Asia/Riyadh';
 // Published sheets regularly take 2–2.5s. Two attempts for the index and two for the
 // CSV must still finish inside the client's 15s limit.
@@ -133,6 +134,8 @@ async function resolveSheet(publishKey, sheetName) {
 export async function fetchCurrentMeetingsCsv() {
     const publishKey = getMeetingsPublishKey();
     const sheetName = getCurrentSheetName();
+    const live = await fetchLiveSheet(sheetName, normalizeArabic);
+    if (live) return { ...live, sheetName, source: 'live', fetchedAt: new Date().toISOString() };
     const target = await resolveSheet(publishKey, sheetName);
     const csvUrl = `https://docs.google.com/spreadsheets/d/e/${publishKey}/pub?gid=${target.gid}&single=true&output=csv`;
     const csvResponse = await fetchWithRetry(csvUrl, { label: 'Admin Sheets CSV' });
@@ -163,6 +166,14 @@ export default async function handler(request, response) {
 
     try {
         console.info('[meetings-api] request started', { sheetName });
+        // The configured spreadsheet belongs to the site's own source, not to a custom key.
+        const live = publishKey === getMeetingsPublishKey() ? await fetchLiveSheet(sheetName, normalizeArabic) : null;
+        if (live) {
+            const payload = { ...live, sheetName, source: 'live', fetchedAt: new Date().toISOString() };
+            successfulPayloadCache.set(payloadCacheKey, { payload, savedAt: Date.now() });
+            setResponseCacheHeaders(response);
+            return response.status(200).json(payload);
+        }
         const target = await resolveSheet(publishKey, sheetName);
 
         const csvUrl = `https://docs.google.com/spreadsheets/d/e/${publishKey}/pub?gid=${target.gid}&single=true&output=csv`;

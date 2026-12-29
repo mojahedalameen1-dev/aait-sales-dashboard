@@ -1,4 +1,5 @@
-import { createHmac, createSign, createVerify, timingSafeEqual } from 'node:crypto';
+import { createHmac, createVerify, timingSafeEqual } from 'node:crypto';
+import { getServiceAccountAccessToken } from '../google-auth.js';
 import { fetchCurrentMeetingsCsv } from '../../api/meetings.js';
 import { mapRowsToMeetings, parseCSV, formatTodayDate, getMeetingTimingState, isCancelled, isDone } from '../../src/data.js';
 import { isSafeMeetingUrl } from '../../src/utils.js';
@@ -26,7 +27,6 @@ const SESSION_MAX_AGE_SECONDS = 12 * 60 * 60;
 const FIREBASE_CERT_URL = 'https://www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com';
 const FIREBASE_TOKEN_SCOPE = 'https://www.googleapis.com/auth/firebase.database https://www.googleapis.com/auth/userinfo.email';
 let firebaseCertificates = { values: null, expiresAt: 0 };
-const serviceAccessTokens = new Map();
 
 export function isAnonymousDisplaySession(claims) {
     return claims?.firebase?.sign_in_provider === 'anonymous'
@@ -409,46 +409,10 @@ function base64Url(value) {
     return Buffer.from(value).toString('base64url');
 }
 
-async function getServiceAccountAccessToken(scope = FIREBASE_TOKEN_SCOPE) {
-    const cached = serviceAccessTokens.get(scope);
-    if (cached?.value && cached.expiresAt > Date.now() + 30000) return cached.value;
-    let account;
-    try { account = JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT_JSON || ''); }
-    catch { account = null; }
-    if (!account?.client_email || !account?.private_key) throw Object.assign(new Error('تخزين Firebase غير مهيأ'), { statusCode: 503 });
-    if (account.token_uri && account.token_uri !== 'https://oauth2.googleapis.com/token') {
-        throw Object.assign(new Error('عنوان خدمة Firebase غير صالح'), { statusCode: 503 });
-    }
-    const tokenUri = 'https://oauth2.googleapis.com/token';
-    const now = Math.floor(Date.now() / 1000);
-    const unsigned = `${base64Url(JSON.stringify({ alg: 'RS256', typ: 'JWT' }))}.${base64Url(JSON.stringify({
-        iss: account.client_email,
-        scope,
-        aud: tokenUri,
-        iat: now,
-        exp: now + 3600
-    }))}`;
-    const signer = createSign('RSA-SHA256');
-    signer.update(unsigned);
-    signer.end();
-    const assertion = `${unsigned}.${signer.sign(account.private_key).toString('base64url')}`;
-    const response = await fetch(tokenUri, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-        body: new URLSearchParams({ grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer', assertion }),
-        signal: AbortSignal.timeout(8000)
-    });
-    const result = await response.json().catch(() => ({}));
-    if (!response.ok || !result.access_token) throw Object.assign(new Error('تعذر الاتصال بخدمة Firebase'), { statusCode: 502 });
-    const token = { value: result.access_token, expiresAt: Date.now() + (Number(result.expires_in) || 3600) * 1000 };
-    serviceAccessTokens.set(scope, token);
-    return token.value;
-}
-
 export async function firebaseDatabaseRequest(path, method = 'GET', body, extraHeaders = {}) {
     const config = getFirebaseClientConfig();
     if (!config.firebaseConfigured) throw Object.assign(new Error('إعدادات Firebase غير مكتملة'), { statusCode: 503 });
-    const token = await getServiceAccountAccessToken();
+    const token = await getServiceAccountAccessToken(FIREBASE_TOKEN_SCOPE);
     const base = config.firebase.databaseUrl.replace(/\/$/, '');
     const response = await fetch(`${base}/${firebaseDatabasePath(path).split('/').map(encodeURIComponent).join('/')}.json`, {
         method,
@@ -464,7 +428,7 @@ export async function firebaseDatabaseRequest(path, method = 'GET', body, extraH
 export async function firebaseDatabaseReadWithEtag(path) {
     const config = getFirebaseClientConfig();
     if (!config.firebaseConfigured) throw Object.assign(new Error('إعدادات Firebase غير مكتملة'), { statusCode: 503 });
-    const token = await getServiceAccountAccessToken();
+    const token = await getServiceAccountAccessToken(FIREBASE_TOKEN_SCOPE);
     const base = config.firebase.databaseUrl.replace(/\/$/, '');
     const response = await fetch(`${base}/${firebaseDatabasePath(path).split('/').map(encodeURIComponent).join('/')}.json`, {
         headers: { Authorization: `Bearer ${token}`, 'X-Firebase-ETag': 'true' },

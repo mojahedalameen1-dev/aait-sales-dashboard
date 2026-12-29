@@ -13,6 +13,8 @@ const STORAGE_KEY_DATA_UPDATED_AT = 'aait_data_updated_at';
 // Older cached rows could contain confirmation text in the outcome and URL slots.
 const STORAGE_KEY_SOURCE = 'aait_meetings_source_v2';
 const FETCH_TIMEOUT_MS = 15000;
+// The server caches for 10s, so a new meeting shows within about 25s of the source having it.
+const POLL_INTERVAL_MS = 15000;
 const STALE_AFTER_MS = 5 * 60 * 1000;
 const LOCAL_TAB_GIDS = {
     '2026-12': DECEMBER_2026_GID
@@ -20,7 +22,6 @@ const LOCAL_TAB_GIDS = {
 
 const DEFAULT_SETTINGS = {
     sheetId: '',
-    refreshInterval: 1,
     soundEnabled: true
 };
 
@@ -607,8 +608,7 @@ export function stopAutoSync() {
 export function startAutoSync(callback) {
     stopAutoSync();
 
-    const { refreshInterval } = getSettings();
-    const defaultIntervalMs = Math.max(1, parseFloat(refreshInterval)) * 60 * 1000;
+    const defaultIntervalMs = POLL_INTERVAL_MS;
 
     let latestRequestTime = 0;
     let lastKnownMeetings = loadCachedMeetings(`${getActivePublishKey()}:${getCurrentMonthInfo().key}`) || [];
