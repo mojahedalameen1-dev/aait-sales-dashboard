@@ -6,6 +6,8 @@ import './style.css';
 import './sidebar.css';
 import './meeting-cards.css';
 import './engineer-identity.css';
+import { getProjectType } from './project-types.js';
+import { renderProjectArt } from './project-art.js';
 import './call-announcement.css';
 import { createPrayerCard, populatePrayerCities } from './prayer-card.js';
 import { createPrayerAlerts } from './prayer-alerts.js';
@@ -184,7 +186,7 @@ function getDeveloperGradient(team) {
     return `linear-gradient(135deg, ${color}, color-mix(in srgb, ${color} 68%, #08111f))`;
 }
 
-/** Club crest or national flag shown beside the engineer's name. */
+/** A crest beside the engineer's name, where one was asked for. */
 function renderEmblems(team) {
     const emblems = getEngineerProfile(team)?.emblems || [];
     return emblems.length
@@ -560,7 +562,8 @@ function renderUI(meetings) {
                  ${hasIdentity ? `theme-${engineerTheme}` : ''}"
                  ${hasIdentity ? '' : `style="background: ${getDeveloperGradient(m.team)}"`} data-meeting-id="${escapeHTML(String(m.id))}"
                  ${isUltraLayout ? `role="button" tabindex="0" aria-haspopup="dialog" aria-label="عرض تفاصيل الاجتماع: ${safeDisplayText(ultraTitle)}${badge ? '، ' + badge.label : ''}"` : 'tabindex="-1"'}>
-              <div class="${hasIdentity ? 'mc-art' : 'card-bg-pattern'}" aria-hidden="true"></div>
+              <div class="mc-art" data-project-type="${getProjectType(m.project)}" aria-hidden="true">${renderProjectArt(getProjectType(m.project))}</div>
+              ${engineerTheme === 'shady' ? '<div class="mc-crest" aria-hidden="true"></div>' : ''}
               <header class="mc-header">
               ${outcomeMeta
                 ? `<div class="mc-outcome-badge ${outcomeMeta.className}" title="${safeDisplayText(outcomeMeta.ariaLabel)}" aria-label="${safeDisplayText(outcomeMeta.ariaLabel)}"><span class="mc-outcome-symbol" aria-hidden="true">${outcomeMeta.symbol}</span><span>${safeDisplayText(outcomeMeta.label)}</span></div>`

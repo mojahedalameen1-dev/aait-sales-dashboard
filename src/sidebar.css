@@ -297,7 +297,8 @@
         column-gap: calc(var(--s) * .9); padding: calc(var(--s) * .6) calc(var(--s) * .9); text-align: start;
     }
     .sidebar #live-clock { grid-row: 1 / 3; margin: 0; font-size: calc(var(--s) * 2.5); line-height: 1.15; }
-    .sidebar #live-date { font-size: calc(var(--s) * .95); line-height: 1.45; color: var(--text-white); }
+    .sidebar #live-date { font-size: calc(var(--s) * .86); line-height: 1.45; color: var(--text-white); }
+    .sidebar #live-clock { letter-spacing: -.02em; font-size: calc(var(--s) * 2.3); }
     .sidebar .day-summary { margin: 0; font-size: calc(var(--s) * .85); line-height: 1.45; }
 
     .sidebar .next-meeting-countdown { padding: calc(var(--s) * .6) calc(var(--s) * .8); }
